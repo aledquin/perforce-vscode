@@ -25,7 +25,7 @@ Workspace load in `src/services/workspaceService.ts` runs opened, pending change
 
 ## Source Control shape
 
-One `vscode.scm` provider per Perforce client, id `perforce`, label `Perforce: <client>`. Default, numbered changelists, shelves, and Untracked are groups inside that provider. Group labels are `Default`, `1842  Fix login`, `1842  Shelved`, and `Untracked`. VS Code puts the file count at the end of the group line. The single input box submits the default changelist. Numbered descriptions are edited with Edit Description.
+One `vscode.scm` provider per Perforce client, id `perforce`, label `Perforce: <client>`. Default, numbered changelists, shelves, and Untracked are groups inside that provider. Group labels are `Default`, `1842  Fix login`, `1842  Shelved`, and `Untracked`. VS Code puts the file count at the end of the group line. The single input box submits the default changelist. Numbered descriptions open in a text editor and save with Save Description, so multiline text stays intact. Empty groups are matched to the client that owns that group object.
 
 Overlapping client mappings are refused. Files outside every mapping are not shown.
 
@@ -35,7 +35,7 @@ Add, edit, and delete first classify each selected file with batched `p4 fstat`,
 
 Reads may run at the same time. Writes listed in `src/p4/writeQueue.ts` run one at a time per client. Each spawn records its pid, logs `> pid <n>`, and drops the pid on exit. `deactivate` kills tracked processes.
 
-Hung commands time out after 15 seconds.
+Hung commands time out after 15 seconds. A timed-out write keeps the client write queue until that process exits.
 
 ## Logging and secrets
 

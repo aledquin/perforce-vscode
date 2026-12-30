@@ -39,6 +39,7 @@ Most tests call parsers and services with a fake `P4Runner`. A few `P4Cli` tests
 | `src/test/commandOutput.test.ts` | Output lines, stdin password omitted, redaction |
 | `src/test/batchP4.test.ts` | `p4 -x`, concurrent reads, write order, PID tracking |
 | `src/test/v1Gaps.test.ts` | Settings port, changelist number, selection, trust errors, shelves, write queue, have cache |
+| `src/test/gapFixes.test.ts` | Client-syntax batched `fstat`, Open for Delete menus, multi-client group ownership, multiline descriptions, timeout write order, stdin close |
 
 ## How to find gaps the suite does not count
 
@@ -62,10 +63,9 @@ These are not counted by `npm test` today:
 - `src/scm/vscodeScm.ts` and `src/scm/fileDecorations.ts` are not loaded by tests.
 - `src/services/debounce.ts` has no test.
 - `runP4` relogin and trust retry in `src/extension.ts` are untested.
-- Batched `readFileStates` is tested with a local `clientFile` and a `path` field. Client-syntax `fstat` records are not.
 - The sync test builds `p4 -x` with an empty file list, so live `p4 -x - sync` is not asserted.
-- Timeout, stdin `EPIPE`, and deactivate during an in-flight refresh are not fully tested.
-- Numbered changelist description edit is not tested after the single-provider restore.
+- Deactivate during an in-flight refresh is not fully tested.
+- The description editor UI is not opened in an extension host. Spec round-trip for a multiline description is tested.
 - No test talks to a real `p4` server or opens the Source Control view.
 
 When you find a new gap, name the behavior, the file that owns it, why the current tests miss it, and the smallest test that would count it.

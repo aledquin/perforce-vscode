@@ -23,9 +23,11 @@ export type ResourceStateHandle = {
 export type ResourceGroupHandle = {
   id: string;
   label: string;
+  clientName?: string;
   contextValue?: string;
   hideWhenEmpty?: boolean;
   resourceStates: ResourceStateHandle[];
+  matchesCommandArg?(arg: unknown): boolean;
   dispose?(): void;
 };
 
@@ -96,7 +98,8 @@ export class ProviderRegistry {
         labelForAssignment(assignment),
         assignment.rootUriPath,
       );
-      handle.createResourceGroup("default", "Default");
+      const created = handle.createResourceGroup("default", "Default");
+      created.clientName = assignment.clientName;
       this.providers.set(assignment.clientName, { assignment, handle });
     }
 
@@ -128,6 +131,7 @@ export class ProviderRegistry {
       const existing = registered.handle.groups.find((group) => group.id === changelist.id);
       const group = existing ?? registered.handle.createResourceGroup(changelist.id, labelForGroup(changelist));
       group.label = labelForGroup(changelist);
+      group.clientName = clientName;
       group.contextValue = contextValueForGroup(changelist.id);
       group.hideWhenEmpty = false;
       group.resourceStates = changelist.files
@@ -140,6 +144,20 @@ export class ProviderRegistry {
 
   providerForClient(clientName: string): SourceControlHandle | undefined {
     return this.providers.get(clientName)?.handle;
+  }
+
+  clientForGroup(arg: unknown): string | undefined {
+    if (!arg || typeof arg !== "object") {
+      return undefined;
+    }
+    for (const [clientName, registered] of this.providers) {
+      for (const group of registered.handle.groups) {
+        if (group === arg || group.matchesCommandArg?.(arg)) {
+          return clientName;
+        }
+      }
+    }
+    return undefined;
   }
 
   assignmentForClient(clientName: string): ProviderAssignment | undefined {
@@ -239,6 +257,7 @@ function moveUntrackedLast(handle: SourceControlHandle): void {
     handle.groups.splice(current, 1);
   }
   const moved = handle.createResourceGroup("untracked", snapshot.label);
+  moved.clientName = untracked.clientName;
   moved.contextValue = snapshot.contextValue;
   moved.hideWhenEmpty = snapshot.hideWhenEmpty;
   moved.resourceStates = snapshot.resourceStates;

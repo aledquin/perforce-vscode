@@ -105,6 +105,7 @@
       { "command": "perforce.submit", "title": "Submit", "category": "Perforce", "icon": "$(check)" },
       { "command": "perforce.submitDefault", "title": "Submit Default Changelist", "category": "Perforce", "icon": "$(check)" },
       { "command": "perforce.editDescription", "title": "Edit Description", "category": "Perforce", "icon": "$(edit)" },
+      { "command": "perforce.saveDescription", "title": "Save Description", "category": "Perforce", "icon": "$(save)" },
       { "command": "perforce.deleteChangelist", "title": "Delete Empty Changelist", "category": "Perforce", "icon": "$(trash)" },
       { "command": "perforce.resolveYours", "title": "Accept Yours", "category": "Perforce", "icon": "$(check)" },
       { "command": "perforce.resolveTheirs", "title": "Accept Theirs", "category": "Perforce", "icon": "$(check)" },
@@ -129,6 +130,7 @@
         { "command": "perforce.resolveYours", "when": "scmProvider =~ /^perforce/ && scmResourceState == unresolved", "group": "inline@5" },
         { "command": "perforce.add", "when": "scmProvider =~ /^perforce/ && scmResourceState == untracked" },
         { "command": "perforce.edit", "when": "scmProvider =~ /^perforce/ && scmResourceState == dirty" },
+        { "command": "perforce.delete", "when": "scmProvider =~ /^perforce/ && scmResourceState == dirty" },
         { "command": "perforce.move", "when": "scmProvider =~ /^perforce/ && scmResourceState != untracked && scmResourceState != dirty && scmResourceState != shelved" },
         { "command": "perforce.shelve", "when": "scmProvider =~ /^perforce/ && scmResourceState != untracked && scmResourceState != dirty && scmResourceState != shelved" },
         { "command": "perforce.submit", "when": "scmProvider =~ /^perforce/ && scmResourceState != untracked && scmResourceState != dirty && scmResourceState != unresolved && scmResourceState != shelved" },
@@ -178,7 +180,9 @@
       ],
       "editor/title": [
         { "command": "perforce.edit", "when": "resourcePath in perforce.untrackedFiles == false && resourcePath in perforce.openedFiles == false", "group": "navigation" },
-        { "command": "perforce.openDiff", "when": "resourcePath in perforce.openedFiles", "group": "navigation" }
+        { "command": "perforce.delete", "when": "resourcePath in perforce.untrackedFiles == false && resourcePath in perforce.openedFiles == false", "group": "navigation" },
+        { "command": "perforce.openDiff", "when": "resourcePath in perforce.openedFiles", "group": "navigation" },
+        { "command": "perforce.saveDescription", "when": "perforce.descriptionEditor", "group": "navigation" }
       ],
       "commandPalette": [
         { "command": "perforce.submitDefault", "when": "false" }
