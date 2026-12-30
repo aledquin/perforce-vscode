@@ -78,10 +78,17 @@
       }
     },
     "commands": [
-      { "command": "perforce.refresh", "title": "Perforce: Refresh" },
+      { "command": "perforce.refresh", "title": "Perforce: Refresh", "icon": "$(refresh)" },
       { "command": "perforce.login", "title": "Perforce: Login" },
-      { "command": "perforce.createChangelist", "title": "Perforce: Create Changelist" },
-      { "command": "perforce.sync", "title": "Perforce: Sync Open Folders" },
+      {
+        "command": "perforce.createChangelist",
+        "title": "Perforce: Create Changelist",
+        "icon": {
+          "light": "./resources/icons/changelist-add-light.svg",
+          "dark": "./resources/icons/changelist-add-dark.svg"
+        }
+      },
+      { "command": "perforce.sync", "title": "Perforce: Sync Open Folders", "icon": "$(sync)" },
       { "command": "perforce.openDiff", "title": "Perforce: Open Changes" },
       { "command": "perforce.openShelvedDiff", "title": "Perforce: Open Shelved Changes" },
       { "command": "perforce.add", "title": "Perforce: Add" },
@@ -105,9 +112,9 @@
     ],
     "menus": {
       "scm/title": [
-        { "command": "perforce.createChangelist", "group": "navigation@1" },
-        { "command": "perforce.sync", "group": "navigation@2" },
-        { "command": "perforce.refresh", "group": "navigation@3" }
+        { "command": "perforce.createChangelist", "when": "scmProvider == perforce", "group": "navigation@1" },
+        { "command": "perforce.sync", "when": "scmProvider == perforce", "group": "navigation@2" },
+        { "command": "perforce.refresh", "when": "scmProvider == perforce", "group": "navigation@3" }
       ],
       "scm/resourceState/context": [
         { "command": "perforce.openDiff", "when": "scmProvider == perforce && scmResourceState != untracked && scmResourceState != shelved", "group": "inline" },

@@ -1,3 +1,4 @@
+import { isLocalFsPath } from "./localPath";
 import { parseZtagRecords } from "./parseClients";
 
 export type ShelvedFile = {
@@ -13,7 +14,8 @@ export function parseShelvedZtag(stdout: string): ShelvedFile[] {
     if (indexes.length > 0) {
       for (const index of indexes) {
         const depotFile = first(record, `depotFile${index}`) ?? "";
-        const path = first(record, `clientFile${index}`) ?? first(record, `path${index}`) ?? depotFile;
+        const path =
+          localIndexedPath(record, index) ?? first(record, `clientFile${index}`) ?? first(record, `path${index}`) ?? depotFile;
         if (!path) {
           continue;
         }
@@ -26,7 +28,7 @@ export function parseShelvedZtag(stdout: string): ShelvedFile[] {
       continue;
     }
     const depotFile = first(record, "depotFile") ?? "";
-    const path = first(record, "clientFile") ?? first(record, "path") ?? depotFile;
+    const path = localPath(record) ?? first(record, "clientFile") ?? first(record, "path") ?? depotFile;
     if (path) {
       files.push({
         path,
@@ -47,6 +49,30 @@ function indexedSuffixes(record: Record<string, string[]>): string[] {
     }
   }
   return [...indexes].sort((left, right) => Number(left) - Number(right));
+}
+
+function localIndexedPath(record: Record<string, string[]>, index: string): string | undefined {
+  const pathValue = first(record, `path${index}`);
+  const clientFile = first(record, `clientFile${index}`);
+  if (pathValue && isLocalFsPath(pathValue)) {
+    return pathValue;
+  }
+  if (clientFile && isLocalFsPath(clientFile)) {
+    return clientFile;
+  }
+  return undefined;
+}
+
+function localPath(record: Record<string, string[]>): string | undefined {
+  const pathValue = first(record, "path");
+  const clientFile = first(record, "clientFile");
+  if (pathValue && isLocalFsPath(pathValue)) {
+    return pathValue;
+  }
+  if (clientFile && isLocalFsPath(clientFile)) {
+    return clientFile;
+  }
+  return undefined;
 }
 
 function first(record: Record<string, string[]>, key: string): string | undefined {

@@ -1,3 +1,4 @@
+import { localPathFromRecord } from "./localPath";
 import { parseZtagRecords } from "./parseClients";
 
 export function buildUntrackedArgs(folder: string): string[] {
@@ -7,6 +8,6 @@ export function buildUntrackedArgs(folder: string): string[] {
 
 export function parseUntrackedZtag(stdout: string): string[] {
   return parseZtagRecords(stdout)
-    .map((record) => record.clientFile?.[0] ?? record.path?.[0])
+    .map((record) => localPathFromRecord(record))
     .filter((file): file is string => Boolean(file));
 }
