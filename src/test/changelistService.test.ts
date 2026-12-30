@@ -51,6 +51,7 @@ describe("untracked", () => {
       "-ztag",
       "status",
       "-a",
+      "-e",
       "/work/main/...",
     ]);
     const files = parseUntrackedZtag(
