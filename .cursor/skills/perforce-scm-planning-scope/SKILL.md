@@ -9,9 +9,9 @@ Use this skill before planning a new panel. The locked version-one plan is `docs
 
 ## Current shipped surface
 
-The extension ships one Source Control provider per Perforce client. Groups inside that provider are Default, numbered changelists, shelves, and Untracked. Explorer uses a Perforce submenu. `package.json` has no `contributes.views` and no tree view.
+The extension ships one Source Control provider per Perforce client. Groups inside that provider are Default, numbered changelists, shelves, and Untracked. Explorer uses a Perforce submenu. The Client Map sidebar tree edits View lines.
 
-Discovery already reads the client View to decide mapped folders. That read path is described in the client-view skill. There is no UI for adding or removing View lines.
+Discovery already reads the client View to decide mapped folders. That path is described in the client-view skill. Explorer Add to Client Map and Remove from Client Map stay later.
 
 ## Keep these surfaces separate
 
@@ -19,7 +19,7 @@ Discovery already reads the client View to decide mapped folders. That read path
 | --- | --- | --- |
 | Source Control changelist panel | Implemented | Version one |
 | Client View read during discovery | Implemented as matching only | Version one discovery |
-| Client View editor / workspace map panel | Not implemented | Locked follow-up in `docs/perforce-client-map-plan.md` |
+| Client View editor / workspace map panel | First ship implemented as a sidebar tree | Locked follow-up in `docs/perforce-client-map-plan.md` |
 | Client switcher menu | Not implemented | Separate later task |
 | Read-only depot browser | Not implemented | Immediate follow-up after v1 |
 | Dedicated depot sidebar tree | Not implemented | Separate later task |

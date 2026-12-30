@@ -93,12 +93,41 @@ async function enrichClient(
           .filter((key) => /^View\d+$/.test(key))
           .sort()
           .map((key) => `... ${key} ${record[key][0]}`),
+        ...(record.Stream?.[0] ? [`... Stream ${record.Stream[0]}`] : []),
       ].join("\n"),
     );
     return parsed[0] ?? client;
   } catch {
     return client;
   }
+}
+
+export function clientMappingFromTaggedSpec(
+  clientName: string,
+  stdout: string,
+  fallbackRoot: string,
+): ClientMapping {
+  const record = parseZtagRecords(stdout)[0];
+  const rebuilt = parseZtagClients(
+    [
+      `... client ${clientName}`,
+      `... Root ${record?.Root?.[0] ?? record?.root?.[0] ?? fallbackRoot}`,
+      `... Host ${record?.Host?.[0] ?? record?.host?.[0] ?? ""}`,
+      ...(record?.AltRoots ?? []).map((value) => `... AltRoots ${value}`),
+      ...(record?.View ?? []).map((value) => `... View ${value}`),
+      ...Object.keys(record ?? {})
+        .filter((key) => /^View\d+$/.test(key))
+        .sort()
+        .map((key) => `... ${key} ${record?.[key]?.[0] ?? ""}`),
+      ...(record?.Stream?.[0] ? [`... Stream ${record.Stream[0]}`] : []),
+    ].join("\n"),
+  );
+  return (
+    rebuilt[0] ?? {
+      name: clientName,
+      roots: [fallbackRoot],
+    }
+  );
 }
 
 function hostMatches(clientHost: string | undefined, hostname: string): boolean {

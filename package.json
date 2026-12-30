@@ -87,8 +87,29 @@
         }
       }
     },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "perforceClientMap",
+          "title": "Client Map",
+          "icon": "./resources/icons/client-map.svg"
+        }
+      ]
+    },
+    "views": {
+      "perforceClientMap": [
+        {
+          "id": "perforce.clientMap",
+          "name": "Client Map"
+        }
+      ]
+    },
     "commands": [
       { "command": "perforce.refresh", "title": "Refresh", "category": "Perforce", "icon": "$(refresh)" },
+      { "command": "perforce.clientMap.refresh", "title": "Refresh Map", "category": "Perforce", "icon": "$(refresh)" },
+      { "command": "perforce.clientMap.addDirectory", "title": "Add Directory", "category": "Perforce", "icon": "$(new-folder)" },
+      { "command": "perforce.clientMap.addFile", "title": "Add File", "category": "Perforce", "icon": "$(new-file)" },
+      { "command": "perforce.clientMap.remove", "title": "Remove Mapping", "category": "Perforce", "icon": "$(remove)" },
       { "command": "perforce.showOutput", "title": "Show Output", "category": "Perforce" },
       { "command": "perforce.login", "title": "Login", "category": "Perforce" },
       {
@@ -193,6 +214,18 @@
         { "command": "perforce.delete", "when": "resourcePath in perforce.untrackedFiles == false && resourcePath in perforce.openedFiles == false", "group": "navigation" },
         { "command": "perforce.openDiff", "when": "resourcePath in perforce.openedFiles", "group": "navigation" },
         { "command": "perforce.saveDescription", "when": "perforce.descriptionEditor", "group": "navigation" }
+      ],
+      "view/title": [
+        { "command": "perforce.clientMap.refresh", "when": "view == perforce.clientMap", "group": "navigation@1" },
+        { "command": "perforce.clientMap.addDirectory", "when": "view == perforce.clientMap", "group": "navigation@2" },
+        { "command": "perforce.clientMap.addFile", "when": "view == perforce.clientMap", "group": "navigation@3" }
+      ],
+      "view/item/context": [
+        {
+          "command": "perforce.clientMap.remove",
+          "when": "view == perforce.clientMap && viewItem == perforce.clientMap.view",
+          "group": "inline"
+        }
       ],
       "commandPalette": [
         { "command": "perforce.submitDefault", "when": "false" }

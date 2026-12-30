@@ -17,6 +17,9 @@ const WRITE_COMMANDS = new Set([
 
 export function isWriteCommand(args: string[]): boolean {
   const command = args.find((arg) => !arg.startsWith("-"));
+  if (command === "client") {
+    return args.includes("-i");
+  }
   return command !== undefined && WRITE_COMMANDS.has(command);
 }
 

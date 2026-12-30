@@ -23,7 +23,8 @@ Most tests call parsers and services with a fake `P4Runner`. A few `P4Cli` tests
 | `src/test/parseClients.test.ts` | `p4 clients` ztag parsing for name, Root, Host, and AltRoots |
 | `src/test/discoverClients.test.ts` | Client listing and host match |
 | `src/test/assignProviders.test.ts` | One provider per client, siblings, overlap refusal |
-| `src/test/viewMatch.test.ts` | Parse `View0`, claim a view-mapped subdirectory, and skip an Explorer folder outside that include |
+| `src/test/viewMatch.test.ts` | Parse `View0`, claim a view-mapped subdirectory, skip an Explorer folder outside that include, honor a subdirectory exclude, and treat overlay as include |
+| `src/test/clientMap.test.ts` | View parse and tree order, discovery View copy, fallback View, add/remove line edits, spec round-trip, `client -i` stdin, overlap refusal, failed save |
 | `src/test/connect.test.ts` | `P4PORT` order, ticket login, secret redaction |
 | `src/test/loadAndParse.test.ts` | Ztag records, local paths, workspace load, `p4 where` |
 | `src/test/changelistService.test.ts` | Opened/pending parsers, untracked args, submit guards, specs, resolve flags |
@@ -69,9 +70,8 @@ These are not counted by `npm test` today:
 - Deactivate during an in-flight refresh is not fully tested.
 - The description editor UI is not opened in an extension host. Spec round-trip for a multiline description is tested.
 - No test talks to a real `p4` server or opens the Source Control view.
-- `src/test/viewMatch.test.ts` does not cover a `-` exclude line, a `+` overlay line, quoted View paths, or a single-file mapping.
-- `src/test/discoverClients.test.ts` does not assert that `p4 client -o` View lines are copied onto the discovered client.
-- The `perforce.client` fallback in `src/extension.ts` is untested, including whether that fallback keeps View lines.
-- No test writes a client spec with `p4 client -i`. The current checkout has no such write.
+- Quoted View path matching as one token is still untested.
+- `src/extension.ts` Client Map command handlers, pickers, and confirmation dialogs are not executed.
+- Live Cursor Client Map checks and live `p4 client -i` remain live-only.
 
 When you find a new gap, name the behavior, the file that owns it, why the current tests miss it, and the smallest test that would count it.

@@ -18,12 +18,15 @@ export type ClientMapping = {
   roots: string[];
   host?: string;
   view?: string[];
+  stream?: string;
 };
 
 export type ProviderAssignment = {
   clientName: string;
   /** Folder paths this provider claims. Each path is owned only by this client. */
   mappedPaths: string[];
+  /** Local exclude paths punched out of mappedPaths. */
+  excludedPaths?: string[];
   /** Single rootUri for vscode.scm.createSourceControl. */
   rootUriPath: string;
 };
@@ -50,17 +53,22 @@ export function assignProviders(
   const candidates: ProviderAssignment[] = [];
 
   for (const client of clients) {
-    const mappedPaths = collapseNestedPaths(
-      claimedPathsForClient(folders, client.roots).flatMap((claimed) =>
-        applyClientView(claimed, client),
-      ),
+    const viewed = claimedPathsForClient(folders, client.roots).map((claimed) =>
+      applyClientView(claimed, client),
     );
+    const mappedPaths = collapseNestedPaths(viewed.flatMap((item) => item.mapped));
     if (mappedPaths.length === 0) {
       continue;
     }
+    const excludedPaths = uniqueSorted(
+      viewed.flatMap((item) => item.excluded).filter((exclude) =>
+        mappedPaths.some((mapped) => pathsOverlap(mapped, exclude)),
+      ),
+    );
     candidates.push({
       clientName: client.name,
       mappedPaths,
+      ...(excludedPaths.length > 0 ? { excludedPaths } : {}),
       rootUriPath:
         mappedPaths.length === 1 ? mappedPaths[0] : commonAncestor(mappedPaths),
     });
@@ -82,8 +90,14 @@ export function providerClaimsPath(
   filePath: string,
 ): boolean {
   const normalized = normalizeFsPath(filePath);
-  return assignment.mappedPaths.some((mapped) =>
-    isEqualOrInside(normalized, mapped),
+  const mapped = assignment.mappedPaths.some((path) =>
+    isEqualOrInside(normalized, path),
+  );
+  if (!mapped) {
+    return false;
+  }
+  return !(assignment.excludedPaths ?? []).some((exclude) =>
+    isEqualOrInside(normalized, exclude),
   );
 }
 
@@ -107,10 +121,13 @@ function claimedPathsForClient(
   return uniqueSorted(claimed);
 }
 
-function applyClientView(claimed: string, client: ClientMapping): string[] {
+function applyClientView(
+  claimed: string,
+  client: ClientMapping,
+): { mapped: string[]; excluded: string[] } {
   const view = client.view?.filter((line) => line.trim().length > 0) ?? [];
   if (view.length === 0) {
-    return [claimed];
+    return { mapped: [claimed], excluded: [] };
   }
 
   const includes: string[] = [];
@@ -140,9 +157,28 @@ function applyClientView(claimed: string, client: ClientMapping): string[] {
       mapped.push(include);
     }
   }
-  return uniqueSorted(mapped).filter(
+  const kept = uniqueSorted(mapped).filter(
     (path) => !excludes.some((exclude) => isEqualOrInside(path, exclude)),
   );
+  const excluded = uniqueSorted(
+    excludes.filter((exclude) =>
+      kept.some((path) => isEqualOrInside(exclude, path) && exclude !== path),
+    ),
+  );
+  return { mapped: kept, excluded };
+}
+
+export function resolveViewLocalPath(
+  client: ClientMapping,
+  clientSide: string,
+): string | undefined {
+  for (const root of client.roots) {
+    const local = clientPathToLocal(client.name, root, clientSide);
+    if (local) {
+      return local;
+    }
+  }
+  return undefined;
 }
 
 function clientPathToLocal(
@@ -190,10 +226,14 @@ function findOverlap(
           if (!pathsOverlap(leftPath, rightPath)) {
             continue;
           }
+          const path = moreSpecificPath(leftPath, rightPath);
+          if (!providerClaimsPath(left, path) || !providerClaimsPath(right, path)) {
+            continue;
+          }
           return {
             ok: false,
             reason: "overlap",
-            path: moreSpecificPath(leftPath, rightPath),
+            path,
             clients: [left.clientName, right.clientName].sort(),
           };
         }
