@@ -15,11 +15,6 @@ import {
 class FakeSourceControl implements SourceControlHandle {
   groups: ResourceGroupHandle[] = [];
   disposed = false;
-  inputVisible = true;
-  inputPlaceholder = "";
-  inputValue = "";
-  changelistId = "";
-  clientName = "";
 
   constructor(
     readonly id: string,
@@ -28,7 +23,17 @@ class FakeSourceControl implements SourceControlHandle {
   ) {}
 
   createResourceGroup(id: string, label: string): ResourceGroupHandle {
-    const group: ResourceGroupHandle = { id, label, resourceStates: [] };
+    const group: ResourceGroupHandle = {
+      id,
+      label,
+      resourceStates: [],
+      dispose: () => {
+        const index = this.groups.indexOf(group);
+        if (index >= 0) {
+          this.groups.splice(index, 1);
+        }
+      },
+    };
     this.groups.push(group);
     return group;
   }
@@ -48,7 +53,7 @@ class FakeScm implements ScmApi {
   }
 }
 
-describe("changelist description bars and headers", () => {
+describe("changelist headers in one Source Control provider", () => {
   it("puts the changelist number and description on one line and leaves the count to the end of that line", () => {
     assert.equal(labelForGroup({ id: "default", description: "Default", files: [{ path: "/a", action: "edit" }] }), "Default");
     assert.equal(
@@ -72,7 +77,7 @@ describe("changelist description bars and headers", () => {
     );
   });
 
-  it("gives every changelist except Untracked its own description bar", () => {
+  it("keeps every changelist as a group in the client's single Source Control provider", () => {
     const scm = new FakeScm();
     const registry = new ProviderRegistry(scm);
     registry.sync(assignProviders(["/work"], [{ name: "workshop", roots: ["/work"] }]));
@@ -99,66 +104,19 @@ describe("changelist description bars and headers", () => {
       },
     ]);
 
-    const defaults = registry.providerForChangelist("workshop", "default");
-    const numbered = registry.providerForChangelist("workshop", "1842");
-    const untracked = registry.providerForChangelist("workshop", "untracked");
-
-    assert.ok(defaults);
-    assert.ok(numbered);
-    assert.ok(untracked);
-    assert.equal(defaults.inputVisible, true);
-    assert.equal(numbered.inputVisible, true);
-    assert.equal(untracked.inputVisible, false);
-    assert.equal(numbered.inputValue, "Fix login");
-    assert.equal(defaults.groups[0]?.label, "Default");
-    assert.equal(numbered.groups[0]?.label, "1842  Fix login");
-    assert.equal(untracked.groups[0]?.label, "Untracked");
-    assert.equal(
-      numbered.groups.some((group) => group.id === "1842-shelved" && group.label === "1842  Shelved"),
-      true,
+    const provider = registry.providerForClient("workshop");
+    assert.ok(provider);
+    assert.equal(scm.created.length, 1);
+    assert.equal(provider.id, "perforce");
+    assert.equal(provider.label, "Perforce: workshop");
+    assert.deepEqual(
+      provider.groups.map((group) => group.id),
+      ["default", "1842", "1842-shelved", "untracked"],
     );
-    assert.equal(
-      scm.created.some((provider) => provider.changelistId === "1842-shelved"),
-      false,
-    );
-  });
-
-  it("keeps a typed description when refresh repeats the same changelist", () => {
-    const scm = new FakeScm();
-    const registry = new ProviderRegistry(scm);
-    registry.sync(assignProviders(["/work"], [{ name: "workshop", roots: ["/work"] }]));
-    const snapshot = [
-      {
-        id: "1842",
-        description: "Fix login",
-        files: [{ path: "/work/auth.ts", action: "edit" }],
-      },
-    ];
-    registry.applyChangelists("workshop", snapshot);
-    const numbered = registry.providerForChangelist("workshop", "1842");
-    assert.ok(numbered);
-    numbered.inputValue = "Fix login and sessions";
-
-    registry.applyChangelists("workshop", snapshot);
-
-    assert.equal(registry.providerForChangelist("workshop", "1842"), numbered);
-    assert.equal(numbered.inputValue, "Fix login and sessions");
-  });
-
-  it("keeps the full changelist description in the bar", () => {
-    const scm = new FakeScm();
-    const registry = new ProviderRegistry(scm);
-    registry.sync(assignProviders(["/work"], [{ name: "workshop", roots: ["/work"] }]));
-    registry.applyChangelists("workshop", [
-      {
-        id: "1842",
-        description: "Fix login\nMore detail",
-        files: [{ path: "/work/auth.ts", action: "edit" }],
-      },
-    ]);
-
-    assert.equal(registry.providerForChangelist("workshop", "1842")?.inputValue, "Fix login\nMore detail");
-    assert.equal(registry.providerForChangelist("workshop", "1842")?.groups[0]?.label, "1842  Fix login");
+    assert.equal(provider.groups[0]?.label, "Default");
+    assert.equal(provider.groups[1]?.label, "1842  Fix login");
+    assert.equal(provider.groups[2]?.label, "1842  Shelved");
+    assert.equal(provider.groups[3]?.label, "Untracked");
   });
 
   it("keeps Untracked after a changelist that appears on a later refresh", () => {
@@ -177,28 +135,10 @@ describe("changelist description bars and headers", () => {
       { id: "untracked", description: "Untracked", files: [{ path: "/work/notes.txt", action: "untracked" }] },
     ]);
 
+    assert.equal(scm.created.filter((provider) => !provider.disposed).length, 1);
     assert.deepEqual(
-      registry.providersForClient("workshop").map((provider) => provider.changelistId),
+      registry.providerForClient("workshop")?.groups.map((group) => group.id),
       ["default", "1842", "1901", "untracked"],
-    );
-  });
-
-  it("fills a shelf-only changelist bar with the changelist description", () => {
-    const scm = new FakeScm();
-    const registry = new ProviderRegistry(scm);
-    registry.sync(assignProviders(["/work"], [{ name: "workshop", roots: ["/work"] }]));
-    registry.applyChangelists("workshop", [
-      { id: "default", description: "Default", files: [] },
-      {
-        id: "1842-shelved",
-        description: "Fix login\nMore detail",
-        files: [{ path: "/work/auth.ts", action: "shelved" }],
-      },
-    ]);
-
-    assert.equal(
-      registry.providerForChangelist("workshop", "1842")?.inputValue,
-      "Fix login\nMore detail",
     );
   });
 

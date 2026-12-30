@@ -105,7 +105,6 @@
       { "command": "perforce.submit", "title": "Submit", "category": "Perforce", "icon": "$(check)" },
       { "command": "perforce.submitDefault", "title": "Submit Default Changelist", "category": "Perforce", "icon": "$(check)" },
       { "command": "perforce.editDescription", "title": "Edit Description", "category": "Perforce", "icon": "$(edit)" },
-      { "command": "perforce.saveDescription", "title": "Save Description", "category": "Perforce" },
       { "command": "perforce.deleteChangelist", "title": "Delete Empty Changelist", "category": "Perforce", "icon": "$(trash)" },
       { "command": "perforce.resolveYours", "title": "Accept Yours", "category": "Perforce", "icon": "$(check)" },
       { "command": "perforce.resolveTheirs", "title": "Accept Theirs", "category": "Perforce", "icon": "$(check)" },

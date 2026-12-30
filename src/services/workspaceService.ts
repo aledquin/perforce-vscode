@@ -1,5 +1,6 @@
 import type { P4Runner } from "../p4/p4Cli";
 import { isLocalFsPath } from "../p4/localPath";
+import { fileCommand } from "../p4/p4Args";
 import { parseOpenedZtag, parsePendingChangesZtag, type OpenedFile } from "../p4/parseOpened";
 import { parseShelvedZtag } from "../p4/parseShelved";
 import { buildUntrackedArgs, parseStatusZtag, type StatusFile } from "../p4/parseUntracked";
@@ -14,15 +15,23 @@ export type ClientWorkspace = {
   warnings: string[];
 };
 
+type PathQuery = {
+  path: string;
+  depotFile?: string;
+};
+
 export async function loadClientWorkspace(
   p4: P4Runner,
   assignment: ProviderAssignment,
   explorerFolders: string[],
 ): Promise<ClientWorkspace> {
   const warnings: string[] = [];
-  const opened = await loadOpened(p4, assignment, warnings);
-  const pending = await loadPending(p4, assignment, warnings);
-  const statusFiles = await loadUntracked(p4, assignment, explorerFolders, warnings);
+  const [opened, pending, statusFiles, shelved] = await Promise.all([
+    loadOpened(p4, assignment, warnings),
+    loadPending(p4, assignment, warnings),
+    loadUntracked(p4, assignment, explorerFolders, warnings),
+    loadShelved(p4, assignment, warnings),
+  ]);
   const openedPaths = new Set(opened.map((file) => file.clientFile));
   const visibleStatus = statusFiles.filter((file) => !openedPaths.has(file.path));
   const untracked = visibleStatus.filter((file) => file.action === "untracked").map((file) => file.path);
@@ -59,7 +68,7 @@ export async function loadClientWorkspace(
       })),
   ];
 
-  await appendShelved(p4, assignment, changelists, warnings);
+  appendShelved(changelists, shelved);
 
   if (visibleStatus.length > 0) {
     changelists.push({
@@ -82,9 +91,15 @@ async function loadOpened(
     if (openedResult.code !== 0 && !isEmptyOpened(openedResult.stderr, openedResult.stdout)) {
       warnings.push(openedResult.stderr.trim() || openedResult.stdout.trim() || "p4 opened failed");
     }
+    const parsed = parseOpenedZtag(openedResult.stdout);
+    const localPaths = await resolveLocalPaths(
+      p4,
+      assignment.clientName,
+      parsed.map((file) => ({ path: file.clientFile, depotFile: file.depotFile })),
+    );
     const opened: OpenedFile[] = [];
-    for (const file of parseOpenedZtag(openedResult.stdout)) {
-      const localPath = await resolveLocalPath(p4, assignment.clientName, file.clientFile, file.depotFile);
+    for (const [index, file] of parsed.entries()) {
+      const localPath = localPaths[index];
       if (localPath && providerClaimsPath(assignment, localPath)) {
         opened.push({ ...file, clientFile: localPath });
       }
@@ -127,32 +142,56 @@ async function loadUntracked(
       (folder) => mapped === folder || mapped.startsWith(`${folder}/`) || folder.startsWith(`${mapped}/`),
     ),
   );
-  const files: StatusFile[] = [];
-  for (const folder of folders.length > 0 ? folders : assignment.mappedPaths) {
-    try {
-      const status = await p4.run(buildUntrackedArgs(folder), { client: assignment.clientName });
-      if (status.code !== 0) {
-        warnings.push(status.stderr.trim() || status.stdout.trim() || `p4 status failed for ${folder}`);
-      }
-      for (const file of parseStatusZtag(status.stdout)) {
-        const localPath = await resolveLocalPath(p4, assignment.clientName, file.path);
-        if (localPath && providerClaimsPath(assignment, localPath) && !files.some((item) => item.path === localPath)) {
-          files.push({ path: localPath, action: file.action });
+  const targets = folders.length > 0 ? folders : assignment.mappedPaths;
+  const folderFiles = await Promise.all(
+    targets.map(async (folder) => {
+      try {
+        const status = await p4.run(buildUntrackedArgs(folder), { client: assignment.clientName });
+        if (status.code !== 0) {
+          warnings.push(status.stderr.trim() || status.stdout.trim() || `p4 status failed for ${folder}`);
         }
+        const parsed = parseStatusZtag(status.stdout);
+        const localPaths = await resolveLocalPaths(
+          p4,
+          assignment.clientName,
+          parsed.map((file) => ({ path: file.path })),
+        );
+        return parsed.flatMap((file, index) => {
+          const localPath = localPaths[index];
+          return localPath && providerClaimsPath(assignment, localPath)
+            ? [{ path: localPath, action: file.action }]
+            : [];
+        });
+      } catch (error) {
+        warnings.push(error instanceof Error ? error.message : String(error));
+        return [];
       }
-    } catch (error) {
-      warnings.push(error instanceof Error ? error.message : String(error));
+    }),
+  );
+
+  const files: StatusFile[] = [];
+  for (const group of folderFiles) {
+    for (const file of group) {
+      if (!files.some((item) => item.path === file.path)) {
+        files.push(file);
+      }
     }
   }
   return files;
 }
 
-async function appendShelved(
+type ShelvedGroup = {
+  id: string;
+  description: string;
+  files: { path: string; action: string }[];
+  pendingOnly: boolean;
+};
+
+async function loadShelved(
   p4: P4Runner,
   assignment: ProviderAssignment,
-  changelists: ChangelistSnapshot[],
   warnings: string[],
-): Promise<void> {
+): Promise<ShelvedGroup[]> {
   try {
     const shelvedResult = await p4.run(
       ["-ztag", "changes", "-s", "shelved", "-l", "-c", assignment.clientName],
@@ -160,62 +199,103 @@ async function appendShelved(
     );
     if (shelvedResult.code !== 0) {
       warnings.push(shelvedResult.stderr.trim() || shelvedResult.stdout.trim() || "p4 shelved changes failed");
-      return;
+      return [];
     }
     const shelvedChanges = parsePendingChangesZtag(shelvedResult.stdout);
-    for (const change of shelvedChanges) {
-      if (!changelists.some((group) => group.id === change.id)) {
-        changelists.push({
-          id: change.id,
-          description: change.description,
-          files: [],
+    const described = await Promise.all(
+      shelvedChanges.map(async (change) => {
+        const describedChange = await p4.run(["-ztag", "describe", "-S", "-s", change.id], {
+          client: assignment.clientName,
         });
-      }
-      const described = await p4.run(["-ztag", "describe", "-S", "-s", change.id], {
-        client: assignment.clientName,
+        return { change, files: parseShelvedZtag(describedChange.stdout) };
+      }),
+    );
+    const queries = described.flatMap((item) =>
+      item.files.map((file) => ({ path: file.path, depotFile: file.depotFile })),
+    );
+    const localPaths = await resolveLocalPaths(p4, assignment.clientName, queries);
+    let offset = 0;
+    return described.map((item) => {
+      const files = item.files.flatMap((file) => {
+        const clientPath = localPaths[offset];
+        offset += 1;
+        return clientPath && providerClaimsPath(assignment, clientPath)
+          ? [{ path: clientPath, action: "shelved" }]
+          : [];
       });
-      const shelved = [];
-      for (const file of parseShelvedZtag(described.stdout)) {
-        const clientPath = await clientPathForShelved(p4, assignment.clientName, file.path, file.depotFile);
-        if (clientPath && providerClaimsPath(assignment, clientPath)) {
-          shelved.push({ path: clientPath, action: "shelved" });
-        }
-      }
-      if (shelved.length > 0) {
-        changelists.push({
-          id: `${change.id}-shelved`,
-          description: change.description,
-          files: shelved,
-        });
-      }
-    }
+      return {
+        id: item.change.id,
+        description: item.change.description,
+        files,
+        pendingOnly: files.length === 0,
+      };
+    });
   } catch (error) {
     warnings.push(error instanceof Error ? error.message : String(error));
+    return [];
   }
 }
 
-async function clientPathForShelved(
-  p4: P4Runner,
-  client: string,
-  path: string,
-  depotFile: string,
-): Promise<string | undefined> {
-  return resolveLocalPath(p4, client, path, depotFile);
+function appendShelved(changelists: ChangelistSnapshot[], shelved: ShelvedGroup[]): void {
+  for (const change of shelved) {
+    if (!changelists.some((group) => group.id === change.id)) {
+      changelists.push({
+        id: change.id,
+        description: change.description,
+        files: [],
+      });
+    }
+    if (change.files.length > 0) {
+      changelists.push({
+        id: `${change.id}-shelved`,
+        description: change.description,
+        files: change.files,
+      });
+    }
+  }
 }
 
-async function resolveLocalPath(
+async function resolveLocalPaths(
   p4: P4Runner,
   client: string,
-  filePath: string,
-  depotFile?: string,
-): Promise<string | undefined> {
-  if (isLocalFsPath(filePath)) {
-    return filePath;
+  files: PathQuery[],
+): Promise<(string | undefined)[]> {
+  const resolved = files.map((file) => (isLocalFsPath(file.path) ? file.path : undefined));
+  const pending = files
+    .map((file, index) => ({ file, index }))
+    .filter((item) => resolved[item.index] === undefined);
+  if (pending.length === 0) {
+    return resolved;
   }
-  const mapped = await p4.run(["-ztag", "where", depotFile || filePath], { client });
-  const record = parseZtagRecords(mapped.stdout)[0];
-  const local = record?.path?.[0] ?? record?.clientFile?.[0];
-  return local && isLocalFsPath(local) ? local : undefined;
+
+  const queries = pending.map((item) => item.file.depotFile || item.file.path);
+  const invocation = fileCommand(["-ztag", "where"], queries);
+  const mapped = await p4.run(invocation.args, { client, stdin: invocation.stdin });
+  const records = parseZtagRecords(mapped.stdout);
+  for (const [pendingIndex, item] of pending.entries()) {
+    const query = queries[pendingIndex] ?? item.file.path;
+    const record = matchWhereRecord(records, query, pending.length);
+    const local = record?.path?.[0] ?? record?.clientFile?.[0];
+    resolved[item.index] = local && isLocalFsPath(local) ? local : undefined;
+  }
+  return resolved;
+}
+
+function matchWhereRecord(
+  records: Record<string, string[]>[],
+  query: string,
+  requestedCount: number,
+): Record<string, string[]> | undefined {
+  const matched = records.find((record) =>
+    [record.depotFile?.[0], record.clientFile?.[0], record.path?.[0]].includes(query),
+  );
+  if (matched) {
+    return matched;
+  }
+  if (requestedCount === 1 && records.length === 1) {
+    return records[0];
+  }
+  return undefined;
 }
 
 function isEmptyOpened(stderr: string, stdout: string): boolean {

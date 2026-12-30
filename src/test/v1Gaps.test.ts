@@ -119,7 +119,7 @@ describe("workspace shelves", () => {
           stderr: "",
         };
       }
-      if (key === "-ztag where //depot/app.ts") {
+      if (key === "-ztag -x - where") {
         return {
           code: 0,
           stdout: "... depotFile //depot/app.ts\n... clientFile /work/app.ts\n... path /work/app.ts\n",
