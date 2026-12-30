@@ -64,6 +64,8 @@ let decorations: PerforceFileDecorations;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   output = vscode.window.createOutputChannel("Perforce");
+  output.appendLine("Perforce commands");
+  output.show(true);
   registry = new ProviderRegistry(createVscodeScmApi());
   decorations = new PerforceFileDecorations();
   p4 = new P4Cli(configPath(), 15_000, (line) => output.appendLine(line));
@@ -89,6 +91,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       provideTextDocumentContent: (uri) => shelvedContent(uri),
     }),
     vscode.commands.registerCommand("perforce.refresh", () => refresh(context)),
+    vscode.commands.registerCommand("perforce.showOutput", () => output.show()),
     vscode.commands.registerCommand("perforce.login", () => refresh(context)),
     vscode.commands.registerCommand("perforce.createChangelist", (arg?: unknown) => createChangelist(arg)),
     vscode.commands.registerCommand("perforce.sync", (arg?: unknown) => syncOpenFolders(arg)),
@@ -1189,6 +1192,7 @@ function failEmpty(message: string): void {
   sessions.clear();
   decorations.replace([]);
   output.appendLine(redactP4Text(message));
+  output.show(true);
   setStatus("Perforce: disconnected");
   void vscode.window.showWarningMessage(message);
 }
@@ -1200,6 +1204,7 @@ function setStatus(text: string): void {
 
 function showError(message: string): void {
   output.appendLine(redactP4Text(message));
+  output.show(true);
   void vscode.window.showErrorMessage(redactP4Text(message));
 }
 

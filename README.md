@@ -11,6 +11,7 @@ The extension runs on the remote Linux host next to the `p4` CLI. Install it the
 - Default and numbered pending changelists, plus folder-scoped Untracked.
 - Open, revert, move, shelve, resolve, path-scoped sync, and submit.
 - Explorer Perforce submenu filtered by file state.
+- Every `p4` command is written to the Perforce Output channel. Passwords and tickets stay out of that log.
 
 The read-only depot browser and dedicated depot sidebar tree are later work.
 
