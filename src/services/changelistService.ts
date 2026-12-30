@@ -43,6 +43,11 @@ export function parseCreatedChangelistNumber(stdout: string): string | undefined
   return match?.[1];
 }
 
+export function descriptionFromSpec(spec: string): string {
+  const match = spec.match(/Description:\s*\n((?:\t.*\n?)*)/);
+  return (match?.[1] ?? "").replace(/^\t/gm, "").replace(/\n$/, "");
+}
+
 export function descriptionEditToSave(typed: string, saved: string): string | undefined {
   const next = typed.trim();
   if (!next || next === saved.trim()) {

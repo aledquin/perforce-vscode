@@ -74,6 +74,10 @@ class VscodeResourceGroup implements ResourceGroupHandle {
     });
   }
 
+  matchesCommandArg(arg: unknown): boolean {
+    return arg === this.group;
+  }
+
   dispose(): void {
     this.group.dispose();
   }

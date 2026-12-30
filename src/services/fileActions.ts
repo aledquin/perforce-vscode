@@ -27,8 +27,9 @@ export async function readFileStates(
   const result = await p4.run(invocation.args, { client, stdin: invocation.stdin });
   const records = parseZtagRecords(result.stdout);
   const message = `${result.stderr}\n${result.stdout}`;
+  const matched = matchRecords(records, files, message);
   for (const file of files) {
-    states.set(file, classifyFile(file, matchRecord(records, file, files.length), message, files.length));
+    states.set(file, classifyFile(file, matched.get(file), message, files.length));
   }
   return states;
 }
@@ -56,23 +57,64 @@ function classifyFile(
   return "unknown";
 }
 
-function matchRecord(
+function matchRecords(
   records: Record<string, string[]>[],
-  filePath: string,
-  requestedCount: number,
-): Record<string, string[]> | undefined {
-  const matched = records.find((record) => recordMatches(record, filePath));
-  if (matched) {
-    return matched;
+  files: string[],
+  message: string,
+): Map<string, Record<string, string[]>> {
+  const matched = new Map<string, Record<string, string[]>>();
+  const used = new Set<number>();
+
+  for (const file of files) {
+    const index = records.findIndex((record, recordIndex) => !used.has(recordIndex) && recordMatches(record, file));
+    if (index >= 0) {
+      used.add(index);
+      matched.set(file, records[index]!);
+    }
   }
-  if (requestedCount === 1 && records.length === 1) {
-    return records[0];
+
+  for (const file of files) {
+    if (matched.has(file) || isNamedMissing(message, file)) {
+      continue;
+    }
+    const candidates = records
+      .map((record, index) => ({ record, index }))
+      .filter((item) => !used.has(item.index) && recordSuffixMatches(item.record, file));
+    if (candidates.length === 1) {
+      used.add(candidates[0]!.index);
+      matched.set(file, candidates[0]!.record);
+    }
   }
-  return undefined;
+
+  const unmatchedFiles = files.filter((file) => !matched.has(file) && !isNamedMissing(message, file));
+  const unmatchedRecords = records.filter((_, index) => !used.has(index));
+  for (let index = 0; index < unmatchedFiles.length && index < unmatchedRecords.length; index += 1) {
+    matched.set(unmatchedFiles[index]!, unmatchedRecords[index]!);
+  }
+
+  if (files.length === 1 && !matched.has(files[0]!) && records.length === 1) {
+    matched.set(files[0]!, records[0]!);
+  }
+  return matched;
 }
 
 function recordMatches(record: Record<string, string[]>, filePath: string): boolean {
   return [record.path?.[0], record.clientFile?.[0], record.depotFile?.[0]].includes(filePath);
+}
+
+function recordSuffixMatches(record: Record<string, string[]>, filePath: string): boolean {
+  const normalized = filePath.replace(/\\/g, "/");
+  return [record.path?.[0], record.clientFile?.[0], record.depotFile?.[0]].some((value) => {
+    if (!value) {
+      return false;
+    }
+    const tail = value.replace(/^\/\/[^/]+\//, "").replace(/\\/g, "/");
+    return tail.length > 0 && (normalized === tail || normalized.endsWith(`/${tail}`));
+  });
+}
+
+function isNamedMissing(message: string, filePath: string): boolean {
+  return /no such file/i.test(message) && message.includes(filePath);
 }
 
 function isMissingDepotFile(message: string, filePath: string, requestedCount: number): boolean {

@@ -50,7 +50,7 @@ Repo root: `/workspace` on this checkout. Runtime entry is `src/extension.ts`, c
 | File | Owns |
 | --- | --- |
 | `src/services/workspaceService.ts` | Load opened, pending, status, shelves; map paths with `p4 where` |
-| `src/services/fileActions.ts` | `fstat` classification; add, edit, delete, revert, reopen |
+| `src/services/fileActions.ts` | Batched `fstat` classification, including client-syntax records; add, edit, delete, revert, reopen |
 | `src/services/changelistService.ts` | Submit guards, change specs, created changelist number |
 | `src/services/commandTarget.ts` | Which changelist and files a menu click means |
 | `src/services/selection.ts` | Collect selected paths from command arguments |
@@ -70,7 +70,7 @@ Repo root: `/workspace` on this checkout. Runtime entry is `src/extension.ts`, c
 
 ### Commands in `src/extension.ts`
 
-Refresh and login live in `refreshNow`. File actions: `openSelected`, `revertSelected`, `moveSelected`. Shelves: `shelveSelected`, `unshelve`, `deleteShelf`. Submit: `submitDefault`, `submitNumbered`. Description: `editDescription`. Also sync, resolve, open diff, auto-open on save/create/delete.
+Refresh and login live in `refreshNow`. File actions: `openSelected`, `revertSelected`, `moveSelected`. Shelves: `shelveSelected`, `unshelve`, `deleteShelf`. Submit: `submitDefault`, `submitNumbered`. Description: `editDescription` opens a text editor; `saveDescription` writes the spec. Also sync, resolve, open diff, auto-open on save/create/delete.
 
 ## Tests
 

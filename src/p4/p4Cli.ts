@@ -82,16 +82,28 @@ export class P4Cli implements P4Runner {
 
       let stdout = "";
       let stderr = "";
+      let timedOut = false;
+      let settled = false;
       const timer = setTimeout(() => {
+        timedOut = true;
         child.kill("SIGTERM");
         this.log?.(`> timed out after ${this.timeoutMs}ms`);
-        reject(new Error(`p4 ${argv.join(" ")} timed out`));
       }, this.timeoutMs);
 
       const forget = () => {
         if (child.pid) {
           this.children.delete(child.pid);
         }
+      };
+
+      const finish = (settle: () => void) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        forget();
+        settle();
       };
 
       child.stdout.setEncoding("utf8");
@@ -103,21 +115,24 @@ export class P4Cli implements P4Runner {
         stderr += chunk;
       });
       child.on("error", (error) => {
-        clearTimeout(timer);
-        forget();
         this.log?.(redactP4Text(error.message));
-        reject(error);
+        finish(() => reject(error));
       });
       child.on("close", (code) => {
-        clearTimeout(timer);
-        forget();
         const result = { stdout, stderr: redactP4Text(stderr), code: code ?? 1 };
         for (const line of formatP4Result(result)) {
           this.log?.(line);
         }
-        resolve(result);
+        if (timedOut) {
+          finish(() => reject(new Error(`p4 ${argv.join(" ")} timed out`)));
+          return;
+        }
+        finish(() => resolve(result));
       });
 
+      child.stdin.on("error", () => {
+        // The child may close stdin before the file list is written.
+      });
       if (options?.stdin !== undefined) {
         child.stdin.write(options.stdin);
       }

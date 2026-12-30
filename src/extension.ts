@@ -14,6 +14,7 @@ import { resolveP4Port } from "./p4/resolveP4Port";
 import { needsRelogin, needsTrust } from "./p4/sessionErrors";
 import {
   canSubmitChangelist,
+  descriptionFromSpec,
   parseCreatedChangelistNumber,
   replaceDescription,
   stripFilesFromChangeSpec,
@@ -58,6 +59,7 @@ let registry: ProviderRegistry;
 let p4: P4Cli;
 let statusBar: vscode.StatusBarItem;
 const sessions = new Map<string, Session>();
+const descriptionEditors = new Map<string, { client: string; changelist: string }>();
 const haveCache = new HaveCache();
 let explorerFolders: string[] = [];
 let retryingLogin = false;
@@ -125,6 +127,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("perforce.editDescription", (...args: unknown[]) =>
       editDescription(args),
     ),
+    vscode.commands.registerCommand("perforce.saveDescription", () => saveDescription()),
     vscode.commands.registerCommand("perforce.deleteChangelist", (...args: unknown[]) =>
       deleteChangelist(args),
     ),
@@ -144,6 +147,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.workspace.onDidSaveTextDocument((document) => {
       void maybeAutoOpen(context, document);
+    }),
+    vscode.window.onDidChangeActiveTextEditor((editor) => {
+      void vscode.commands.executeCommand(
+        "setContext",
+        "perforce.descriptionEditor",
+        Boolean(editor && descriptionEditors.has(editor.document.uri.toString())),
+      );
+    }),
+    vscode.workspace.onDidCloseTextDocument((document) => {
+      descriptionEditors.delete(document.uri.toString());
     }),
     vscode.workspace.onDidCreateFiles((event) => {
       void maybeAutoOpenCreated(event.files);
@@ -225,7 +238,7 @@ async function refreshNow(context: vscode.ExtensionContext): Promise<void> {
     parseZtagRecords(info.stdout)[0]?.userName?.[0] ??
     settings.get<string>("user") ??
     process.env.P4USER;
-  let discovery = await discoverClients(p4, undefined, user);
+  let discovery = await discoverClients(sessionP4(), undefined, user);
   if (!discovery.ok) {
     const fallbackClient = settings.get<string>("client")?.trim();
     if (fallbackClient) {
@@ -274,7 +287,7 @@ async function refreshNow(context: vscode.ExtensionContext): Promise<void> {
         }),
       ]);
       try {
-        const workspace = await loadClientWorkspace(p4, assigned, explorerFolders);
+        const workspace = await loadClientWorkspace(sessionP4(), assigned, explorerFolders);
         return { assigned, workspace };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -768,20 +781,44 @@ async function editDescription(args: unknown[]): Promise<void> {
     return;
   }
   const spec = await runP4(["change", "-o", target.changelist], { client: target.client });
-  const description = await vscode.window.showInputBox({
-    prompt: `Description for changelist ${target.changelist}`,
-    value: await changelistDescription(target.client, target.changelist),
+  const document = await vscode.workspace.openTextDocument({
+    content: `${descriptionFromSpec(spec.stdout)}\n`,
+    language: "plaintext",
   });
-  if (description === undefined) {
+  descriptionEditors.set(document.uri.toString(), {
+    client: target.client,
+    changelist: target.changelist,
+  });
+  await vscode.commands.executeCommand("setContext", "perforce.descriptionEditor", true);
+  await vscode.window.showTextDocument(document, { preview: false });
+  void vscode.window.showInformationMessage(
+    `Edit the description for changelist ${target.changelist}, then run Perforce: Save Description.`,
+  );
+}
+
+async function saveDescription(): Promise<void> {
+  const editor = vscode.window.activeTextEditor;
+  const target = editor ? descriptionEditors.get(editor.document.uri.toString()) : undefined;
+  if (!editor || !target) {
+    showError("Open a numbered changelist description before saving.");
     return;
   }
+  const description = editor.document.getText().replace(/\n$/, "");
+  if (!description.trim()) {
+    showError("The changelist description is empty.");
+    return;
+  }
+  const spec = await runP4(["change", "-o", target.changelist], { client: target.client });
   const saved = await runP4(["change", "-i"], {
     client: target.client,
     stdin: replaceDescription(spec.stdout, description),
   });
   if (saved.code !== 0) {
     showError(saved.stderr || saved.stdout);
+    return;
   }
+  descriptionEditors.delete(editor.document.uri.toString());
+  await vscode.commands.executeCommand("setContext", "perforce.descriptionEditor", false);
   await refreshActive();
 }
 
@@ -997,8 +1034,7 @@ async function shelvedContent(uri: vscode.Uri): Promise<string> {
 
 async function changelistDescription(client: string, changelist: string): Promise<string> {
   const spec = await runP4(["change", "-o", changelist], { client });
-  const match = spec.stdout.match(/Description:\s*\n((?:\t.*\n?)*)/);
-  return (match?.[1] ?? "").replace(/^\t/gm, "").trim();
+  return descriptionFromSpec(spec.stdout).trim();
 }
 
 function decorationEntries(): { path: string; action: string }[] {
@@ -1137,14 +1173,16 @@ function sessionForGroup(arg: unknown): Session | undefined {
   if (!isGroupArg(arg)) {
     return undefined;
   }
-  const groupId = String((arg as { id: string }).id);
-  for (const session of sessions.values()) {
-    const handle = registry.providerForClient(session.assignment.clientName);
-    if (handle?.groups.some((group) => group.id === groupId)) {
-      return session;
-    }
+  const client = registry.clientForGroup(arg);
+  if (client) {
+    return sessions.get(client);
   }
-  return undefined;
+  const groupId = String((arg as { id: string }).id);
+  const matches = [...sessions.values()].filter((session) => {
+    const handle = registry.providerForClient(session.assignment.clientName);
+    return handle?.groups.some((group) => group.id === groupId);
+  });
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 function sessionForShelved(changelist: string, query: string): Session | undefined {
