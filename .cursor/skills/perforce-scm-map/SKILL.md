@@ -1,0 +1,83 @@
+---
+name: perforce-scm-map
+description: Locate Perforce SCM extension files by concern. Use when asked where a command, parser, provider, or test lives.
+---
+
+# Where everything lives
+
+Repo root: `/workspace` on this checkout. Runtime entry is `src/extension.ts`, compiled to `out/extension.js`.
+
+## Start here
+
+| Question | File |
+| --- | --- |
+| What does the extension register? | `src/extension.ts` `activate` |
+| Which commands and menus exist? | `package.json` `contributes` |
+| How does refresh connect and load? | `src/extension.ts` `refreshNow` |
+| What is the product plan? | `docs/perforce-scm-panel-plan.md` |
+| How do I run tests or package? | `package.json` scripts, `README.md` |
+
+## Layers
+
+### Discovery
+
+| File | Owns |
+| --- | --- |
+| `src/discovery/paths.ts` | Path normalize, inside, overlap |
+| `src/discovery/discoverClients.ts` | `p4 clients`, host match |
+| `src/discovery/assignProviders.ts` | Explorer folders to one provider per client; refuse overlap |
+
+### Perforce CLI
+
+| File | Owns |
+| --- | --- |
+| `src/p4/p4Cli.ts` | Spawn `p4`, timeout, PID map, Output log, secret redaction |
+| `src/p4/p4Args.ts` | `p4 -x -` argv plus file list on stdin |
+| `src/p4/writeQueue.ts` | Serialize write verbs per client |
+| `src/p4/login.ts` | Ticket check and password login |
+| `src/p4/resolveP4Port.ts` | `P4PORT` from env, `p4 set`, `P4CONFIG`, setting |
+| `src/p4/sessionErrors.ts` | Relogin and trust detection |
+| `src/p4/parseClients.ts` | `-ztag` records, including continued description lines |
+| `src/p4/parseOpened.ts` | Opened files and pending changelist descriptions |
+| `src/p4/parseUntracked.ts` | `p4 status` untracked and dirty files |
+| `src/p4/parseShelved.ts` | Shelved files from `describe -S` |
+| `src/p4/localPath.ts` | Prefer a real filesystem path over `//client/...` |
+| `src/p4/havePrint.ts` | Have-revision print targets |
+| `src/p4/haveCache.ts` | Cache have content until refresh |
+
+### Domain services
+
+| File | Owns |
+| --- | --- |
+| `src/services/workspaceService.ts` | Load opened, pending, status, shelves; map paths with `p4 where` |
+| `src/services/fileActions.ts` | `fstat` classification; add, edit, delete, revert, reopen |
+| `src/services/changelistService.ts` | Submit guards, change specs, created changelist number |
+| `src/services/commandTarget.ts` | Which changelist and files a menu click means |
+| `src/services/selection.ts` | Collect selected paths from command arguments |
+| `src/services/shelveService.ts` | Shelve argv for a numbered changelist |
+| `src/services/syncService.ts` | Sync requires explicit paths |
+| `src/services/resolveService.ts` | Resolve yours, theirs, merge flags |
+| `src/services/debounce.ts` | Debounce file-watcher refresh |
+
+### Source Control UI
+
+| File | Owns |
+| --- | --- |
+| `src/scm/providerRegistry.ts` | One provider per client; changelist groups |
+| `src/scm/vscodeScm.ts` | Real `vscode.scm` adapter, diffs, default submit input |
+| `src/scm/statusDecoration.ts` | Status letters and colors |
+| `src/scm/fileDecorations.ts` | File decoration provider |
+
+### Commands in `src/extension.ts`
+
+Refresh and login live in `refreshNow`. File actions: `openSelected`, `revertSelected`, `moveSelected`. Shelves: `shelveSelected`, `unshelve`, `deleteShelf`. Submit: `submitDefault`, `submitNumbered`. Description: `editDescription`. Also sync, resolve, open diff, auto-open on save/create/delete.
+
+## Tests
+
+All tests are `src/test/*.test.ts`. The tests skill lists what each file covers and how to find gaps the suite does not count.
+
+## Generated and packaged files
+
+- `out/` is compile output. Do not edit it.
+- `npm run package` writes `perforce-scm-linux-x64-0.1.0.vsix`.
+- `*.vsix` is gitignored.

@@ -1,0 +1,46 @@
+---
+name: perforce-scm-approach
+description: Explain the Perforce SCM extension approach: CLI, providers, refresh, file commands, and logging. Use when asked how the extension works.
+---
+
+# Approach
+
+## Runtime
+
+The extension runs on the remote Linux host beside the official `p4` CLI. It does not use a native Perforce API. `src/p4/p4Cli.ts` spawns `p4`, optionally with `-c <client>`, and returns stdout, stderr, and the exit code.
+
+Structured reads use `-ztag`. Specs such as `p4 change -i` go on stdin. File lists go through `fileCommand` in `src/p4/p4Args.ts`: `p4 -x - <verb>` with one path per stdin line.
+
+## Connect and refresh
+
+`refreshNow` in `src/extension.ts`:
+
+1. Resolve real Explorer folder paths.
+2. Resolve `P4PORT`, then trust, then ticket login.
+3. Discover clients and assign one provider per client.
+4. Load each assigned client workspace.
+5. Apply changelist groups and file decorations.
+
+Workspace load in `src/services/workspaceService.ts` runs opened, pending changes, folder `status`, and shelved changes together. Paths that are not already local are mapped with one `p4 -ztag -x - where`. Untracked is folder-scoped `p4 status -a -e`. Dirty means a depot file with local edits and no checkout; those rows sit in the Untracked group.
+
+## Source Control shape
+
+One `vscode.scm` provider per Perforce client, id `perforce`, label `Perforce: <client>`. Default, numbered changelists, shelves, and Untracked are groups inside that provider. Group labels are `Default`, `1842  Fix login`, `1842  Shelved`, and `Untracked`. VS Code puts the file count at the end of the group line. The single input box submits the default changelist. Numbered descriptions are edited with Edit Description.
+
+Overlapping client mappings are refused. Files outside every mapping are not shown.
+
+## Commands and writes
+
+Add, edit, and delete first classify each selected file with batched `p4 fstat`, then open the files with `p4 -x`. Revert, reopen, shelve, resolve, and sync also pass paths on stdin when there is a file list.
+
+Reads may run at the same time. Writes listed in `src/p4/writeQueue.ts` run one at a time per client. Each spawn records its pid, logs `> pid <n>`, and drops the pid on exit. `deactivate` kills tracked processes.
+
+Hung commands time out after 15 seconds.
+
+## Logging and secrets
+
+Every command is written to the Perforce Output channel as `> p4 ...`. Stdin is not logged, so a login password does not appear. Failed stderr is redacted for password, ticket, and 32-character hex tokens.
+
+## Out of scope unless the plan changes
+
+Depot browser, depot sidebar, streams, SSO, client switcher, and publishing to Open VSX.

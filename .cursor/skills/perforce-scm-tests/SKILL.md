@@ -1,0 +1,71 @@
+---
+name: perforce-scm-tests
+description: Explain how Perforce SCM tests run, what they cover, and how to find gaps the suite does not count. Use when asked about tests, coverage, or missing checks.
+---
+
+# Tests and coverage
+
+## How tests run
+
+```bash
+npm test
+```
+
+That compiles `src/**/*.ts` with `tsc`, then runs `node --test out/test/*.test.js`. There is no coverage tool, no `c8`, and no VS Code extension host in this suite. A passing `npm test` means the listed cases passed. It does not mean every line or command ran.
+
+Most tests call parsers and services with a fake `P4Runner`. A few `P4Cli` tests spawn a temporary shell script instead of real `p4`. Menu tests read `package.json`. One output test reads `src/extension.ts` as text.
+
+## What the current suite covers
+
+| Test file | Covers |
+| --- | --- |
+| `src/test/paths.test.ts` | Path inside and overlap helpers |
+| `src/test/parseClients.test.ts` | `p4 clients` ztag parsing |
+| `src/test/discoverClients.test.ts` | Client listing and host match |
+| `src/test/assignProviders.test.ts` | One provider per client, siblings, overlap refusal |
+| `src/test/viewMatch.test.ts` | Client view includes and excludes |
+| `src/test/connect.test.ts` | `P4PORT` order, ticket login, secret redaction |
+| `src/test/loadAndParse.test.ts` | Ztag records, local paths, workspace load, `p4 where` |
+| `src/test/changelistService.test.ts` | Opened/pending parsers, untracked args, submit guards, specs, resolve flags |
+| `src/test/providerRegistry.test.ts` | One provider per client, group reuse, overlap |
+| `src/test/changelistDescription.test.ts` | Group labels, one provider, Untracked last, full pending descriptions |
+| `src/test/statusDecoration.test.ts` | Status letters |
+| `src/test/scmMenus.test.ts` | Inline icons and shelf menu guards |
+| `src/test/dirtyUntracked.test.ts` | Dirty files in Untracked, dirty menus |
+| `src/test/addUntracked.test.ts` | Single-file `fstat` classification |
+| `src/test/reviewFixes.test.ts` | `p4 set` port, command targeting, sync roots, failed `fstat` |
+| `src/test/commandArgs.test.ts` | Multi-select paths and shelve argv |
+| `src/test/openChanges.test.ts` | Open Changes arguments and have print targets |
+| `src/test/commandOutput.test.ts` | Output lines, stdin password omitted, redaction |
+| `src/test/batchP4.test.ts` | `p4 -x`, concurrent reads, write order, PID tracking |
+| `src/test/v1Gaps.test.ts` | Settings port, changelist number, selection, trust errors, shelves, write queue, have cache |
+
+## How to find gaps the suite does not count
+
+Do this from the current checkout. Do not treat the passing test count as coverage.
+
+1. List behaviors, not files. Start from `package.json` commands, `src/extension.ts` functions, and each service export.
+2. For each behavior, search `src/test` for the function name, command id, and `p4` verb.
+3. Mark it **covered** only when a test calls that behavior or asserts its `p4` argv and result.
+4. Mark it **text-only** when a test only reads source or `package.json`.
+5. Mark it **untested** when nothing in `src/test` exercises it.
+6. Mark it **mock-shaped** when the fake `p4` output is simpler than real `-ztag` output, such as a local `clientFile` where `p4 fstat` often returns `//client/...`.
+7. Mark it **live-only** when the check needs Cursor, VS Code, or a real Perforce server.
+
+Report gaps in that order: untested commands, mock-shaped parsers, text-only UI checks, then live-only checks.
+
+## Gaps already visible in this checkout
+
+These are not counted by `npm test` today:
+
+- `src/extension.ts` command handlers are not executed. Refresh, add, edit, delete, revert, shelve, submit, sync, resolve, auto-open, and diff have no extension-host test.
+- `src/scm/vscodeScm.ts` and `src/scm/fileDecorations.ts` are not loaded by tests.
+- `src/services/debounce.ts` has no test.
+- `runP4` relogin and trust retry in `src/extension.ts` are untested.
+- Batched `readFileStates` is tested with a local `clientFile` and a `path` field. Client-syntax `fstat` records are not.
+- The sync test builds `p4 -x` with an empty file list, so live `p4 -x - sync` is not asserted.
+- Timeout, stdin `EPIPE`, and deactivate during an in-flight refresh are not fully tested.
+- Numbered changelist description edit is not tested after the single-provider restore.
+- No test talks to a real `p4` server or opens the Source Control view.
+
+When you find a new gap, name the behavior, the file that owns it, why the current tests miss it, and the smallest test that would count it.
