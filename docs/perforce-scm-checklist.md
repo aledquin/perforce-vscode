@@ -1,8 +1,8 @@
 # Perforce SCM task checklist
 
-Living task list for decided work. The locked product plan stays in `docs/perforce-scm-panel-plan.md`. This file records what was decided, what landed, and what is still open.
+Living task list for decided work. The locked product plan stays in `docs/perforce-scm-panel-plan.md`. The locked client-map follow-up stays in `docs/perforce-client-map-plan.md`. This file records what was decided, what landed, and what is still open.
 
-**Checked against:** `main` `af04f57` after PR #21  
+**Checked against:** `main` `f7e3929` after PR #23  
 **Updated:** 2026-12-30
 
 Status values: `done`, `partial`, `open`, `deferred`, `requested`.
@@ -67,7 +67,8 @@ When code and this checklist disagree, trust the code and update this file.
 - [x] Keep one Source Control provider per client; changelists stay groups. PR #15.
 - [x] Specialist skills for map, approach, tests, and gap finding. PR #16.
 - [x] Refresh those skills and add client-view and planning-scope guides. PR #21.
-- [x] Save the living task checklist and a skill that tracks and updates it.
+- [x] Save the living task checklist and a skill that tracks and updates it. PR #22.
+- [x] Lock the client-map follow-up plan. View lines only, tree actions first, implementation still waits for an explicit go. PR #23.
 - [x] Resolve symlink workspace paths to the real client path. PR #19.
 - [ ] Keep status and sync alive on large workspaces. PR #20. Partial: Bugbot follow-ups still open.
 - [ ] Hold Open VSX; keep using the private VSIX. Publication check. Open VSX still deferred.
@@ -78,9 +79,27 @@ When code and this checklist disagree, trust the code and update this file.
 - [ ] Later: client switcher menu at the top of the Perforce Source Control panel. v1 keeps one provider per client.
 - [ ] Later: dedicated Perforce sidebar depot tree, separate from the read-only depot browser.
 - [ ] Publish to Open VSX when the extension is stable enough for others. Decision 19.
-- [ ] Requested, not yet planned: workspace-view panel to add or remove files or tree directories from the Perforce client map. Client-view and planning-scope skills now exist. Needs a locked scope before implementation.
+- [ ] Locked follow-up: Client Map panel to add or remove files or tree directories from the current client's View. Plan is locked in `docs/perforce-client-map-plan.md`. Implementation has not started. First-ship rows are below.
+- [ ] Later: Explorer Add to Client Map and Remove from Client Map. Decision 12 of the client-map plan. First ship uses tree actions only.
 - [ ] Deferred: annotate, richer resolve, streams, labels, review integration, studio and binary workflows.
 - [ ] Deferred: SSO, Windows and macOS packages, Agent and Composer awareness.
+
+## Client Map first ship
+
+Locked in `docs/perforce-client-map-plan.md`. Rechecked against `main` `f7e3929`: the checkout still reads the View and does not edit it. There is no Client Map tree, no `p4 client -i`, and `client` is not a write verb.
+
+- [ ] Fix subdirectory exclude matching so Remove can hide a folder under a broader include. Decision 9. Current matcher still claims `/work/alpha` after exclude `//alpha/docs/...`.
+- [ ] Parse and show View, View0, exclude, and overlay lines in spec order. Decision 1. Partial today: discovery parses View lines for matching only.
+- [ ] Ship the sidebar Client Map tree on the stable views API. Decision 1. `package.json` has no `contributes.views`.
+- [ ] Edit View lines only. Root and AltRoots stay read-only. Decisions 2 and 3.
+- [ ] Add uses the client that claims the path when several providers are active, otherwise asks. Never default to the first session. Decision 4.
+- [ ] Directory add writes `/...`. File add does not. Depot path comes from `p4 where`, then the parent View line, then a prompt. Decisions 5 and 13.
+- [ ] Remove deletes an exact include, otherwise appends an exclude. Removing an exclude restores the broader include. Refuse to delete the last include. Confirm first. Decisions 6 and 10.
+- [ ] Show quoted paths and extra wildcards. Refuse add or remove until matching can keep those paths intact. Decision 7.
+- [ ] Save with `p4 client -o`, edit View, `p4 client -i` on stdin. Queue the write, refuse overlap, refresh after success. Decision 8. Current checkout has no client-spec write.
+- [ ] Keep View and AltRoots on the `perforce.client` fallback. Decision 11. Fallback currently keeps only Root and Host.
+- [ ] After remove, do not revert or delete local files. Hide unmapped rows. Leave opened files opened on the server. Decision 10.
+- [ ] First-ship unit tests from the client-map plan: View parse, discovery View copy, fallback View, add and remove line edits, subdirectory exclude, overlap refusal, spec round-trip, `client -i` stdin, failed save does not refresh.
 
 ## Live checks still needed on the real client
 
@@ -89,3 +108,7 @@ When code and this checklist disagree, trust the code and update this file.
 - [ ] Confirm Explorer and Source Control menus, changelist chooser, and auto-open prompt.
 - [ ] Confirm symlink workspaces resolve to the real client path for Open for Edit and related commands.
 - [ ] Confirm large-tree refresh and Sync Open Folders no longer die at 15 seconds.
+- [ ] Confirm Client Map add of a directory, refresh, and the new mapped folder in Source Control.
+- [ ] Confirm Client Map remove of a subdirectory, and that the folder leaves Source Control.
+- [ ] Confirm a refused Client Map overlap.
+- [ ] Confirm the Client Map tree in Cursor.
