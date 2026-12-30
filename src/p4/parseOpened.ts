@@ -1,3 +1,4 @@
+import { localPathFromRecord } from "./localPath";
 import { parseZtagRecords } from "./parseClients";
 
 export type OpenedFile = {
@@ -16,7 +17,7 @@ export type PendingChange = {
 export function parseOpenedZtag(stdout: string): OpenedFile[] {
   return parseZtagRecords(stdout)
     .map((record) => {
-      const clientFile = first(record, "clientFile") ?? first(record, "path");
+      const clientFile = localPathFromRecord(record);
       if (!clientFile) {
         return undefined;
       }

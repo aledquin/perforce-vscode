@@ -242,18 +242,27 @@ async function refresh(context: vscode.ExtensionContext): Promise<void> {
       client: assigned.clientName,
       cwd,
     });
-    const workspace = await loadClientWorkspace(p4, assigned, explorerFolders);
-    registry.applyChangelists(assigned.clientName, workspace.changelists);
-    sessions.set(assigned.clientName, {
-      assignment: assigned,
-      opened: workspace.opened.map((file) => ({
-        path: file.clientFile,
-        change: file.change,
-        unresolved: file.unresolved,
-        depotFile: file.depotFile,
-      })),
-      untracked: workspace.untracked,
-    });
+    try {
+      const workspace = await loadClientWorkspace(p4, assigned, explorerFolders);
+      for (const warning of workspace.warnings) {
+        output.appendLine(redactP4Text(warning));
+      }
+      registry.applyChangelists(assigned.clientName, workspace.changelists);
+      sessions.set(assigned.clientName, {
+        assignment: assigned,
+        opened: workspace.opened.map((file) => ({
+          path: file.clientFile,
+          change: file.change,
+          unresolved: file.unresolved,
+          depotFile: file.depotFile,
+        })),
+        untracked: workspace.untracked,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      output.appendLine(redactP4Text(message));
+      void vscode.window.showErrorMessage(redactP4Text(message));
+    }
   }
 
   await updateFileContexts();

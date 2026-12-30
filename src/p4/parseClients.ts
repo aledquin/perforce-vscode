@@ -55,7 +55,7 @@ export function parseZtagRecords(stdout: string): ZtagRecord[] {
     const separator = payload.indexOf(" ");
     const key = separator === -1 ? payload : payload.slice(0, separator);
     const value = separator === -1 ? "" : payload.slice(separator + 1);
-    if (key === "client" && current) {
+    if (current && startsNewRecord(current, key)) {
       records.push(current);
       current = undefined;
     }
@@ -71,6 +71,19 @@ export function parseZtagRecords(stdout: string): ZtagRecord[] {
     records.push(current);
   }
   return records;
+}
+
+function startsNewRecord(current: ZtagRecord, key: string): boolean {
+  if (key === "client" && current.client) {
+    return true;
+  }
+  if (key === "change" && current.change) {
+    return true;
+  }
+  if (key === "depotFile" && current.depotFile) {
+    return true;
+  }
+  return key === "clientFile" && Boolean(current.clientFile) && !current.depotFile;
 }
 
 function firstValue(record: ZtagRecord, key: string): string | undefined {
