@@ -130,9 +130,19 @@ export function clientMappingFromTaggedSpec(
   );
 }
 
-function hostMatches(clientHost: string | undefined, hostname: string): boolean {
+export function hostMatches(clientHost: string | undefined, hostname: string): boolean {
   if (!clientHost || clientHost.trim().length === 0) {
     return true;
   }
-  return clientHost.toLowerCase() === hostname.toLowerCase();
+  const client = clientHost.trim().toLowerCase();
+  const host = hostname.trim().toLowerCase();
+  if (client === host) {
+    return true;
+  }
+  return shortHostname(client) === shortHostname(host);
+}
+
+function shortHostname(hostname: string): string {
+  const dot = hostname.indexOf(".");
+  return dot === -1 ? hostname : hostname.slice(0, dot);
 }

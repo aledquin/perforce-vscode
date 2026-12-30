@@ -37,6 +37,8 @@ export type SourceControlHandle = {
   rootUriPath: string;
   groups: ResourceGroupHandle[];
   createResourceGroup(id: string, label: string): ResourceGroupHandle;
+  showSubmitError?(message: string): void;
+  clearSubmitError?(): void;
   dispose(): void;
 };
 

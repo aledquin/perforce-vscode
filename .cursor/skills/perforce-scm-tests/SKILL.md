@@ -45,6 +45,7 @@ Most tests call parsers and services with a fake `P4Runner`. A few `P4Cli` tests
 | `src/test/timeoutAndMaxresults.test.ts` | Long status/sync timeouts, SIGKILL after hang, maxresults folder split, coalesced refresh |
 | `src/test/depotBrowser.test.ts` | Depot lazy fetch, parsers, empty/permission/missing CLI, sync paths, map add/remove, filelog |
 | `src/test/depotBrowserMenus.test.ts` | Depot view ids, context menus, file-history-only-on-files, no merge/integrate/copy/branch |
+| `src/test/remainingV1.test.ts` | Default group menus, depot-file Explorer menus, host match, client fallback, flat and depot sync split, refresh after failure |
 
 ## How to find gaps the suite does not count
 

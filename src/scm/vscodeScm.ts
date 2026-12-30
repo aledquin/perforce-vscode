@@ -84,6 +84,8 @@ class VscodeResourceGroup implements ResourceGroupHandle {
   }
 }
 
+const defaultSubmitPlaceholder = "Description (Ctrl+Enter to submit on default)";
+
 function decorationsFor(action: string): vscode.SourceControlResourceDecorations {
   const decoration = statusDecoration(action);
   return {
@@ -98,7 +100,7 @@ class VscodeSourceControl implements SourceControlHandle {
 
   constructor(sourceControl: vscode.SourceControl) {
     this.sourceControl = sourceControl;
-    this.sourceControl.inputBox.placeholder = "Description (Ctrl+Enter to submit on default)";
+    this.sourceControl.inputBox.placeholder = defaultSubmitPlaceholder;
     this.sourceControl.acceptInputCommand = {
       command: "perforce.submitDefault",
       title: "Submit",
@@ -125,6 +127,14 @@ class VscodeSourceControl implements SourceControlHandle {
 
   get rootUriPath(): string {
     return this.sourceControl.rootUri?.fsPath ?? "";
+  }
+
+  showSubmitError(message: string): void {
+    this.sourceControl.inputBox.placeholder = message;
+  }
+
+  clearSubmitError(): void {
+    this.sourceControl.inputBox.placeholder = defaultSubmitPlaceholder;
   }
 
   createResourceGroup(id: string, label: string): ResourceGroupHandle {

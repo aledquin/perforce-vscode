@@ -2,7 +2,7 @@
 
 Living task list for decided work. The locked product plan stays in `docs/perforce-scm-panel-plan.md`. The locked client-map follow-up stays in `docs/perforce-client-map-plan.md`. This file records what was decided, what landed, and what is still open.
 
-**Checked against:** `cursor/depot-browser-f368` after Depot Browser implementation  
+**Checked against:** `cursor/remaining-v1-f368` after remaining version-one code fixes  
 **Updated:** 2026-12-30
 
 Status values: `done`, `partial`, `open`, `deferred`, `requested`.
@@ -11,39 +11,39 @@ When code and this checklist disagree, trust the code and update this file.
 
 ## Still open from the original plan
 
-- [ ] Show Submit and Edit Description on the Default group. Those menus currently require group state `pending`, while Default uses `default`. Plan sections 1.6 and 2.1.
-- [ ] Add Open for Delete to the Source Control file menu for unopened depot files. Explorer and editor title already have it. Plan section 1.4.
-- [ ] Tighten Explorer Edit and Delete so they appear only for depot files that are not opened, including read-only files. Decisions 2 and 9.
-- [ ] Let the first-save auto-open prompt name a numbered changelist, not only default. Decision 12.
-- [ ] Give the status bar a shortcut to common file actions. It currently shows client name and connection, and click only refreshes. Plan section 1.7.
-- [ ] Surface submit server errors in the Source Control view as well as the notification and Output log. Plan section 1.6.
-- [ ] Match client Host to both short hostname and FQDN. Discovery currently requires an exact host string. Decision 6.
-- [ ] Finish discovery fallback: `P4CLIENT` from the environment and `P4CONFIG`, not only the `perforce.client` setting. Plan sections 1.1 and 4.4.
-- [ ] Add plan section 6.2 integration tests against a local `p4d` on the remote Linux host.
+- [x] Show Submit and Edit Description on the Default group. Default uses group state `default`. Plan sections 1.6 and 2.1. Live Cursor check stays open.
+- [x] Add Open for Delete to the Source Control file menu for unopened depot files. Dirty SCM files already had it. Plan section 1.4.
+- [x] Tighten Explorer Edit and Delete so they appear only for depot files that are not opened, including read-only files. Decisions 2 and 9. Live Cursor check stays open.
+- [x] Let the first-save auto-open prompt name a numbered changelist, not only default. Decision 12. Live Cursor check stays open.
+- [x] Give the status bar a shortcut to common file actions. Plan section 1.7. Live Cursor check stays open.
+- [x] Surface submit server errors in the Source Control view as well as the notification and Output log. Plan section 1.6. Live Cursor check stays open.
+- [x] Match client Host to both short hostname and FQDN. Decision 6.
+- [x] Finish discovery fallback: `P4CLIENT` from the environment, `p4 set`, and `P4CONFIG`, then the `perforce.client` setting. Plan sections 1.1 and 4.4.
+- [ ] Add plan section 6.2 integration tests against a local `p4d` on the remote Linux host. This host has no `p4d`.
 - [ ] Run the plan section 6.3 Cursor checks on Alvaro's day-to-day server and client, including symlink workspaces and large-tree status/sync. Decision 23.
-- [ ] Fix the four Bugbot findings left after PR #20: depot-correct sync retry, flat-folder re-split, coalesced refresh after a failed refresh, and serial per-child status scans.
+- [x] Fix the four Bugbot findings left after PR #20: depot-correct sync retry, flat-folder re-split, coalesced refresh after a failed refresh, and parallel per-child status scans. Live large-tree check stays open.
 
 ## Version one from the original plan
 
 - [x] Build a new extension from scratch. Decision 1.
 - [x] Run on the remote Linux host; install the VSIX there. Decisions 17 and 18.
 - [x] Resolve `P4PORT`, then ticket login, then client discovery. Decisions 6 and 14.
-- [ ] Match Explorer folders to Root, Host, AltRoots, and view. Decision 6. Partial: host match is exact.
+- [x] Match Explorer folders to Root, Host, AltRoots, and view. Decision 6.
 - [x] One provider per client; refuse overlapping mappings. Decision 13.
 - [x] Show opened and pending-changelist files only, plus Untracked. Decisions 3 and 21.
 - [x] Default and numbered changelists, create button, empty lists visible. Decisions 7 and 8.
 - [x] Changelist chooser: default, numbered, and + new changelist. Decision 10.
-- [ ] Git-style Source Control menus and Explorer Perforce submenu. Decisions 2 and 9. Partial: Default group and SCM Delete.
+- [x] Git-style Source Control menus and Explorer Perforce submenu. Decisions 2 and 9.
 - [x] Click-to-diff and gutter quick-diff against have. Plan section 1.2.
 - [x] Move, revert with confirm, edit numbered descriptions. Plan sections 1.3 and 1.4.
-- [ ] Auto-open prompt on first save, remember the choice. Decision 12. Partial: always names default.
+- [x] Auto-open prompt on first save, remember the choice. Decision 12.
 - [x] Shelve, unshelve, delete shelf, shelve-and-revert, shelved diffs. Plan section 1.5.
-- [ ] Submit default from the input box; numbered from the group. Plan section 1.6. Partial: Default group toolbar.
+- [x] Submit default from the input box; numbered from the group. Plan section 1.6.
 - [x] Block submit for empty description, empty files, or unresolved files. Decision 15.
 - [x] Simple resolve: yours, theirs, merge. Decision 15.
 - [x] Path-scoped sync of open folders, never a bare client sync. Decision 16.
 - [x] Output channel with exact `p4` commands; secrets omitted. Plan section 1.7.
-- [ ] Status bar: client, connection, file-action shortcut. Plan section 1.7. Partial: refresh only.
+- [x] Status bar: client, connection, file-action shortcut. Plan section 1.7.
 - [x] Diff current file against a chosen revision. Plan section 1.7.
 - [x] Git and Perforce providers can coexist. Decision 20.
 - [x] Private Linux VSIX for internal rollout. Decision 19.
@@ -71,7 +71,7 @@ When code and this checklist disagree, trust the code and update this file.
 - [x] Lock the client-map follow-up plan. View lines only, tree actions first. PR #23.
 - [x] Track the locked client-map plan on the living checklist. PR #25.
 - [x] Resolve symlink workspace paths to the real client path. PR #19.
-- [ ] Keep status and sync alive on large workspaces. PR #20. Partial: Bugbot follow-ups still open.
+- [x] Keep status and sync alive on large workspaces. PR #20. Live large-tree check stays open.
 - [ ] Hold Open VSX; keep using the private VSIX. Publication check. Open VSX still deferred.
 
 ## Follow-ups and later work
@@ -80,7 +80,7 @@ When code and this checklist disagree, trust the code and update this file.
 - [ ] Later: client switcher menu at the top of the Perforce Source Control panel. v1 keeps one provider per client.
 - [x] Dedicated Perforce sidebar depot tree (`perforce.depotBrowser`): lazy `depots`/`dirs`/`files`, Sync, Add to map view, Remove from map view, file history on files. Live Cursor checks stay open.
 - [ ] Publish to Open VSX when the extension is stable enough for others. Decision 19.
-- [ ] Locked follow-up: Client Map panel to add or remove files or tree directories from the current client's View. Plan is locked in `docs/perforce-client-map-plan.md`. First-ship code is in this branch. Live Cursor checks stay open.
+- [ ] Locked follow-up: Client Map panel to add or remove files or tree directories from the current client's View. Plan is locked in `docs/perforce-client-map-plan.md`. First-ship code is on `main`. Live Cursor checks stay open.
 - [ ] Later: Explorer Add to Client Map and Remove from Client Map. Decision 12 of the client-map plan. First ship uses tree actions only.
 - [ ] Deferred: annotate, richer resolve, streams, labels, review integration, studio and binary workflows.
 - [ ] Deferred: SSO, Windows and macOS packages, Agent and Composer awareness.

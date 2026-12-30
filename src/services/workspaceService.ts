@@ -197,11 +197,10 @@ async function loadStatusTarget(
     try {
       const children = await childQueryPaths(target.slice(0, -4), listDir);
       if (children.length > 0) {
-        const nested: StatusFile[] = [];
-        for (const child of children) {
-          nested.push(...(await loadStatusTarget(p4, assignment, child, warnings, listDir)));
-        }
-        return nested;
+        const nested = await Promise.all(
+          children.map((child) => loadStatusTarget(p4, assignment, child, warnings, listDir)),
+        );
+        return nested.flat();
       }
     } catch (error) {
       warnings.push(error instanceof Error ? error.message : String(error));

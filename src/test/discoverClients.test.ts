@@ -66,4 +66,29 @@ describe("client discovery", () => {
     );
     assert.deepEqual(result.clients[0].roots, ["/workspace/alpha"]);
   });
+
+  it("matches a short client Host to a fully qualified hostname", async () => {
+    const p4 = new FakeP4({
+      "-ztag clients": {
+        code: 0,
+        stderr: "",
+        stdout: ["... client client-alpha", "... Host testhost", "... Root /workspace/alpha", ""].join("\n"),
+      },
+      "-ztag client -o client-alpha": {
+        code: 0,
+        stderr: "",
+        stdout: ["... Client client-alpha", "... Host testhost", "... Root /workspace/alpha", ""].join("\n"),
+      },
+    });
+
+    const result = await discoverClients(p4, "testhost.example.com", "");
+    assert.equal(result.ok, true);
+    if (!result.ok) {
+      return;
+    }
+    assert.deepEqual(
+      result.clients.map((client) => client.name),
+      ["client-alpha"],
+    );
+  });
 });
