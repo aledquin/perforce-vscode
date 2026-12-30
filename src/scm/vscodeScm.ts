@@ -4,6 +4,7 @@ import type {
   ScmApi,
   SourceControlHandle,
 } from "./providerRegistry";
+import { statusDecoration } from "./statusDecoration";
 
 class VscodeResourceGroup implements ResourceGroupHandle {
   constructor(private readonly group: vscode.SourceControlResourceGroup) {}
@@ -68,10 +69,7 @@ class VscodeResourceGroup implements ResourceGroupHandle {
                   title: "Open Changes",
                   arguments: [vscode.Uri.file(state.path)],
                 },
-        decorations: {
-          tooltip: unresolved ? `${action} unresolved` : action,
-          strikeThrough: action === "delete",
-        },
+        decorations: decorationsFor(state.action),
       };
     });
   }
@@ -79,6 +77,14 @@ class VscodeResourceGroup implements ResourceGroupHandle {
   dispose(): void {
     this.group.dispose();
   }
+}
+
+function decorationsFor(action: string): vscode.SourceControlResourceDecorations {
+  const decoration = statusDecoration(action);
+  return {
+    tooltip: decoration?.tooltip ?? action,
+    strikeThrough: decoration?.strikeThrough ?? action === "delete",
+  };
 }
 
 class VscodeSourceControl implements SourceControlHandle {

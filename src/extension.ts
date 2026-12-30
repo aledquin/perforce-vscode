@@ -34,7 +34,9 @@ import {
 import { collectSelectedPaths } from "./services/selection";
 import { buildSyncArgs } from "./services/syncService";
 import { loadClientWorkspace } from "./services/workspaceService";
-import { ProviderRegistry } from "./scm/providerRegistry";
+import { PerforceFileDecorations } from "./scm/fileDecorations";
+import { ProviderRegistry, type ChangelistSnapshot } from "./scm/providerRegistry";
+import { decorationEntriesFromChangelists } from "./scm/statusDecoration";
 import {
   clearSourceControlInput,
   createVscodeScmApi,
@@ -45,6 +47,7 @@ type Session = {
   assignment: ProviderAssignment;
   opened: { path: string; change: string; unresolved: boolean; depotFile: string }[];
   untracked: string[];
+  changelists: ChangelistSnapshot[];
 };
 
 let output: vscode.OutputChannel;
@@ -56,10 +59,12 @@ const haveCache = new HaveCache();
 let explorerFolders: string[] = [];
 let retryingLogin = false;
 let refreshQueue: Promise<void> = Promise.resolve();
+let decorations: PerforceFileDecorations;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   output = vscode.window.createOutputChannel("Perforce");
   registry = new ProviderRegistry(createVscodeScmApi());
+  decorations = new PerforceFileDecorations();
   p4 = new P4Cli(configPath(), 15_000, (line) => output.appendLine(line));
   statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   statusBar.command = "perforce.refresh";
@@ -75,6 +80,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     statusBar,
     watcher,
     { dispose: () => registry.dispose() },
+    vscode.window.registerFileDecorationProvider(decorations),
     vscode.workspace.registerTextDocumentContentProvider("p4-have", {
       provideTextDocumentContent: (uri) => haveContent(uri.query || uri.path),
     }),
@@ -148,6 +154,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 export function deactivate(): void {
   sessions.clear();
   haveCache.clear();
+  decorations?.replace([]);
 }
 
 async function refresh(context: vscode.ExtensionContext): Promise<void> {
@@ -268,6 +275,7 @@ async function refreshNow(context: vscode.ExtensionContext): Promise<void> {
           depotFile: file.depotFile,
         })),
         untracked: workspace.untracked,
+        changelists: workspace.changelists,
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -283,6 +291,7 @@ async function refreshNow(context: vscode.ExtensionContext): Promise<void> {
   for (const [clientName, session] of nextSessions) {
     sessions.set(clientName, session);
   }
+  decorations.replace(decorationEntries());
 
   await updateFileContexts();
   const names = [...sessions.keys()].join(", ");
@@ -838,6 +847,12 @@ async function changelistDescription(client: string, changelist: string): Promis
   return (match?.[1] ?? "").replace(/^\t/gm, "").trim();
 }
 
+function decorationEntries(): { path: string; action: string }[] {
+  return [...sessions.values()].flatMap((session) =>
+    decorationEntriesFromChangelists(session.changelists),
+  );
+}
+
 async function updateFileContexts(): Promise<void> {
   const opened: Record<string, boolean> = {};
   const unresolved: Record<string, boolean> = {};
@@ -1038,6 +1053,8 @@ function p4MissingMessage(error: unknown): string {
 
 function failEmpty(message: string): void {
   registry.sync({ ok: true, assignments: [] });
+  sessions.clear();
+  decorations.replace([]);
   output.appendLine(redactP4Text(message));
   setStatus("Perforce: disconnected");
   void vscode.window.showWarningMessage(message);
