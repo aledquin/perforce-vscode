@@ -120,6 +120,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("perforce.deleteShelf", (...args: unknown[]) => deleteShelf(args)),
     vscode.commands.registerCommand("perforce.submit", (...args: unknown[]) => submitNumbered(args)),
     vscode.commands.registerCommand("perforce.submitDefault", (arg?: unknown) => submitDefault(arg)),
+    vscode.commands.registerCommand("perforce.saveDescription", (arg?: unknown) => saveDescription(arg)),
     vscode.commands.registerCommand("perforce.editDescription", (...args: unknown[]) =>
       editDescription(args),
     ),
@@ -649,8 +650,10 @@ async function deleteShelf(args: unknown[]): Promise<void> {
 }
 
 async function submitDefault(arg?: unknown): Promise<void> {
-  const session = sessionFromSourceControl(arg) ?? firstSession();
-  const handle = session ? registry.providerForClient(session.assignment.clientName) : undefined;
+  const handle = handleFromSourceControl(arg) ?? (firstSession()
+    ? registry.providerForChangelist(firstSession()!.assignment.clientName, "default")
+    : undefined);
+  const session = handle ? sessions.get(handle.clientName) : sessionFromSourceControl(arg) ?? firstSession();
   if (!session || !handle) {
     showError("No Perforce client is available to submit.");
     return;
@@ -666,6 +669,29 @@ async function submitDefault(arg?: unknown): Promise<void> {
   }
 }
 
+async function saveDescription(arg?: unknown): Promise<void> {
+  const handle = handleFromSourceControl(arg);
+  if (!handle || handle.changelistId === "default" || handle.changelistId === "untracked") {
+    showError("Select a numbered changelist to save its description.");
+    return;
+  }
+  const description = sourceControlInput(handle).trim();
+  if (!description) {
+    showError("The changelist description is empty.");
+    return;
+  }
+  const spec = await runP4(["change", "-o", handle.changelistId], { client: handle.clientName });
+  const saved = await runP4(["change", "-i"], {
+    client: handle.clientName,
+    stdin: replaceDescription(spec.stdout, description),
+  });
+  if (saved.code !== 0) {
+    showError(saved.stderr || saved.stdout);
+    return;
+  }
+  await refreshActive();
+}
+
 async function submitNumbered(args: unknown[]): Promise<void> {
   const target = changelistTarget(args);
   const session = target ? sessions.get(target.client) : undefined;
@@ -674,7 +700,7 @@ async function submitNumbered(args: unknown[]): Promise<void> {
     return;
   }
   if (target.changelist === "default") {
-    const handle = registry.providerForClient(session.assignment.clientName);
+    const handle = registry.providerForChangelist(session.assignment.clientName, "default");
     if (!handle) {
       showError("No Perforce client is available to submit.");
       return;
@@ -690,7 +716,20 @@ async function submitNumbered(args: unknown[]): Promise<void> {
     }
     return;
   }
-  const description = await changelistDescription(target.client, target.changelist);
+  const handle = registry.providerForChangelist(session.assignment.clientName, target.changelist);
+  const typed = handle ? sourceControlInput(handle).trim() : "";
+  const description = typed || (await changelistDescription(target.client, target.changelist));
+  if (typed && typed !== (await changelistDescription(target.client, target.changelist))) {
+    const spec = await runP4(["change", "-o", target.changelist], { client: target.client });
+    const saved = await runP4(["change", "-i"], {
+      client: target.client,
+      stdin: replaceDescription(spec.stdout, typed),
+    });
+    if (saved.code !== 0) {
+      showError(saved.stderr || saved.stdout);
+      return;
+    }
+  }
   await submitChangelist(
     session,
     target.changelist,
@@ -1055,6 +1094,10 @@ function sessionForFile(filePath: string | undefined): Session | undefined {
 }
 
 function sessionFromSourceControl(arg: unknown): Session | undefined {
+  const handle = handleFromSourceControl(arg);
+  if (handle) {
+    return sessions.get(handle.clientName);
+  }
   if (!arg || typeof arg !== "object") {
     return undefined;
   }
@@ -1065,6 +1108,25 @@ function sessionFromSourceControl(arg: unknown): Session | undefined {
   for (const session of sessions.values()) {
     if (session.assignment.rootUriPath === root) {
       return session;
+    }
+  }
+  return undefined;
+}
+
+function handleFromSourceControl(arg: unknown): ReturnType<ProviderRegistry["providerForChangelist"]> {
+  if (!arg || typeof arg !== "object") {
+    return undefined;
+  }
+  const root = (arg as { rootUri?: { fsPath?: string } }).rootUri?.fsPath;
+  const label = (arg as { label?: string }).label;
+  if (!root || !label) {
+    return undefined;
+  }
+  for (const session of sessions.values()) {
+    for (const handle of registry.providersForClient(session.assignment.clientName)) {
+      if (handle.rootUriPath === root && handle.label === label) {
+        return handle;
+      }
     }
   }
   return undefined;
@@ -1105,8 +1167,8 @@ function sessionForGroup(arg: unknown): Session | undefined {
   }
   const groupId = String((arg as { id: string }).id);
   for (const session of sessions.values()) {
-    const handle = registry.providerForClient(session.assignment.clientName);
-    if (handle?.groups.some((group) => group.id === groupId)) {
+    const handles = registry.providersForClient(session.assignment.clientName);
+    if (handles.some((handle) => handle.groups.some((group) => group.id === groupId))) {
       return session;
     }
   }
@@ -1115,12 +1177,14 @@ function sessionForGroup(arg: unknown): Session | undefined {
 
 function sessionForShelved(changelist: string, query: string): Session | undefined {
   for (const session of sessions.values()) {
-    const handle = registry.providerForClient(session.assignment.clientName);
+    const handles = registry.providersForClient(session.assignment.clientName);
     if (
-      handle?.groups.some(
-        (group) =>
-          group.id === `${changelist}-shelved` &&
-          group.resourceStates.some((state) => state.path === query || query.startsWith("//")),
+      handles.some((handle) =>
+        handle.groups.some(
+          (group) =>
+            group.id === `${changelist}-shelved` &&
+            group.resourceStates.some((state) => state.path === query || query.startsWith("//")),
+        ),
       )
     ) {
       return session;
@@ -1130,10 +1194,12 @@ function sessionForShelved(changelist: string, query: string): Session | undefin
 }
 
 function shelvedChangelistFor(session: Session, filePath: string): string {
-  const handle = registry.providerForClient(session.assignment.clientName);
-  const group = handle?.groups.find(
-    (item) => item.id.endsWith("-shelved") && item.resourceStates.some((state) => state.path === filePath),
-  );
+  const group = registry
+    .providersForClient(session.assignment.clientName)
+    .flatMap((handle) => handle.groups)
+    .find(
+      (item) => item.id.endsWith("-shelved") && item.resourceStates.some((state) => state.path === filePath),
+    );
   return group?.id.replace(/-shelved$/, "") ?? "default";
 }
 

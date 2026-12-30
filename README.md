@@ -7,8 +7,8 @@ The extension runs on the remote Linux host next to the `p4` CLI. Install it the
 ## Version one
 
 - Resolve `P4PORT`, then ticket login, then client discovery.
-- One Source Control provider per Perforce client.
-- Default and numbered pending changelists, plus folder-scoped Untracked.
+- One Source Control section per Perforce changelist, with a description bar on every changelist except Untracked.
+- Default and numbered pending changelists, plus folder-scoped Untracked. Each changelist header shows the number and description, with the file count at the end of that line.
 - Open, revert, move, shelve, resolve, path-scoped sync, and submit.
 - Explorer Perforce submenu filtered by file state.
 - Every `p4` command is written to the Perforce Output channel. Passwords and tickets stay out of that log.

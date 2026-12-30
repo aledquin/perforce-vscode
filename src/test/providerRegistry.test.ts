@@ -11,6 +11,11 @@ import {
 class FakeSourceControl implements SourceControlHandle {
   groups: ResourceGroupHandle[] = [];
   disposed = false;
+  changelistId = "";
+  clientName = "";
+  inputVisible = true;
+  inputPlaceholder = "";
+  inputValue = "";
 
   constructor(
     readonly id: string,
@@ -105,16 +110,16 @@ describe("SCM provider registry", () => {
       },
     ]);
 
-    const alpha = registry.providerForClient("client-alpha");
-    const beta = registry.providerForClient("client-beta");
-    assert.ok(alpha);
-    assert.ok(beta);
+    const alpha = registry.providersForClient("client-alpha");
+    const beta = registry.providersForClient("client-beta");
+    assert.equal(alpha.length > 0, true);
+    assert.equal(beta.length > 0, true);
 
-    const alphaFiles = alpha.groups.flatMap((group) =>
-      group.resourceStates.map((state) => state.path),
+    const alphaFiles = alpha.flatMap((provider) =>
+      provider.groups.flatMap((group) => group.resourceStates.map((state) => state.path)),
     );
-    const betaFiles = beta.groups.flatMap((group) =>
-      group.resourceStates.map((state) => state.path),
+    const betaFiles = beta.flatMap((provider) =>
+      provider.groups.flatMap((group) => group.resourceStates.map((state) => state.path)),
     );
 
     assert.deepEqual(alphaFiles.sort(), [
@@ -123,11 +128,11 @@ describe("SCM provider registry", () => {
     ]);
     assert.deepEqual(betaFiles, ["/workspace/beta/b.ts"]);
     assert.equal(
-      alpha.groups.some((group) => group.id === "1842"),
+      alpha.some((provider) => provider.groups.some((group) => group.id === "1842")),
       true,
     );
     assert.equal(
-      beta.groups.some((group) => group.id === "1842"),
+      beta.some((provider) => provider.groups.some((group) => group.id === "1842")),
       false,
     );
   });
