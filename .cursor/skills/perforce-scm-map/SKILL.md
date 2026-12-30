@@ -15,7 +15,8 @@ Repo root is the checkout root. Runtime entry is `src/extension.ts`, compiled to
 | Which commands and menus exist? | `package.json` `contributes` |
 | How does refresh connect and load? | `src/extension.ts` `refreshNow` |
 | How is overlapping refresh collapsed? | `src/services/coalescedRefresh.ts` |
-| How is the client View read and matched? | `.cursor/skills/perforce-scm-client-view/SKILL.md` |
+| How is the client View read, matched, and edited? | `.cursor/skills/perforce-scm-client-view/SKILL.md` |
+| Where is the Client Map tree and View save path? | `src/clientMap/` |
 | What is the product plan? | `docs/perforce-scm-panel-plan.md` |
 | What is the client-map follow-up plan? | `docs/perforce-client-map-plan.md` |
 | What decided work is done or still open? | `docs/perforce-scm-checklist.md` |
@@ -77,11 +78,22 @@ Repo root is the checkout root. Runtime entry is `src/extension.ts`, compiled to
 | `src/scm/statusDecoration.ts` | Status letters and colors |
 | `src/scm/fileDecorations.ts` | File decoration provider |
 
-There is no `TreeDataProvider`, no `contributes.views`, and no client-spec write path in this checkout.
+### Client Map
+
+| File | Owns |
+| --- | --- |
+| `src/clientMap/viewLines.ts` | Parse View include, exclude, overlay, quoted, and wildcard lines |
+| `src/clientMap/treeModel.ts` | Client Map tree nodes in spec order |
+| `src/clientMap/clientMapTree.ts` | Sidebar `TreeDataProvider` |
+| `src/clientMap/viewEdits.ts` | Add directory/file lines and remove rules |
+| `src/clientMap/depotPath.ts` | `p4 where`, then parent View, then prompt default |
+| `src/clientMap/clientSpec.ts` | Form `p4 client -o` View rewrite |
+| `src/clientMap/saveClientView.ts` | Overlap check and `p4 client -i` |
+| `src/clientMap/chooseClient.ts` | Claiming client, otherwise ask |
 
 ### Commands in `src/extension.ts`
 
-Refresh and login live in `refreshNow`. File actions: `openSelected`, `revertSelected`, `moveSelected`. Shelves: `shelveSelected`, `unshelve`, `deleteShelf`. Submit: `submitDefault`, `submitNumbered`. Description: `editDescription` opens a text editor; `saveDescription` writes the spec. Also sync, resolve, open diff, auto-open on save/create/delete.
+Refresh and login live in `refreshNow`. File actions: `openSelected`, `revertSelected`, `moveSelected`. Shelves: `shelveSelected`, `unshelve`, `deleteShelf`. Submit: `submitDefault`, `submitNumbered`. Description: `editDescription` opens a text editor; `saveDescription` writes the spec. Also sync, resolve, open diff, auto-open on save/create/delete. Client Map: refresh, add directory, add file, remove mapping.
 
 ## Tests
 

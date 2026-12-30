@@ -17,13 +17,13 @@ Structured reads use `-ztag`. Specs such as `p4 change -i` go on stdin. File lis
 
 1. Resolve real Explorer folder paths. File commands, session lookup, diffs, and auto-open also resolve a selected symlink path to that real path before matching the client or calling `p4`. Explorer menus and decorations also list the visible workspace path.
 2. Resolve `P4PORT`, then trust, then ticket login.
-3. Discover clients and assign one provider per client. Discovery reads each listed client's spec with `p4 client -o` and keeps Root, Host, AltRoots, and View. If discovery fails and `perforce.client` is set, refresh loads that client spec and currently keeps only Root and Host.
+3. Discover clients and assign one provider per client. Discovery reads each listed client's spec with `p4 client -o` and keeps Root, Host, AltRoots, and View. If discovery fails and `perforce.client` is set, refresh loads that client spec and keeps Root, Host, AltRoots, and View.
 4. Load each assigned client workspace. Refresh also runs `p4 client -o` again for each assigned client; that second read is not used to rebuild the View mapping.
 5. Apply changelist groups and file decorations.
 
 Workspace load in `src/services/workspaceService.ts` runs opened, pending changes, folder `status`, and shelved changes together. Paths that are not already local are mapped with one `p4 -ztag -x - where`. Untracked is folder-scoped `p4 status -a -e`. Dirty means a depot file with local edits and no checkout; those rows sit in the Untracked group.
 
-The current checkout reads the client View. It does not write a client spec. `src/p4/writeQueue.ts` does not list `client` as a write verb.
+The current checkout reads the client View and can edit View lines from the Client Map tree. Save reads the form spec with `p4 client -o`, rewrites only View, and writes it with `p4 client -i`. `client -i` is queued as a write. `client -o` stays a read. If discovery fails and `perforce.client` is set, refresh keeps Root, Host, AltRoots, and View.
 
 ## Source Control shape
 
@@ -45,4 +45,4 @@ Every command is written to the Perforce Output channel as `> p4 ...`. Stdin is 
 
 ## Out of scope unless the plan changes
 
-Depot browser, depot sidebar, streams, SSO, client switcher, client View editor, and publishing to Open VSX.
+Depot browser, depot sidebar, streams, SSO, client switcher, Explorer Client Map menus, and publishing to Open VSX.

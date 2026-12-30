@@ -24,11 +24,13 @@ export function parseZtagClients(stdout: string): ClientMapping[] {
       ...(record.View ?? []),
       ...numberedValues(record, "View"),
     ].filter((value, index, all) => value.length > 0 && all.indexOf(value) === index);
+    const stream = (firstValue(record, "Stream") ?? firstValue(record, "stream") ?? "").trim();
     clients.push({
       name,
       roots,
       host,
       ...(view.length > 0 ? { view } : {}),
+      ...(stream.length > 0 ? { stream } : {}),
     });
   }
 

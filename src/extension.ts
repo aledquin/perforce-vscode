@@ -1,10 +1,25 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { assignProviders, type ProviderAssignment } from "./discovery/assignProviders";
-import { isEqualOrInside } from "./discovery/paths";
+import {
+  assignProviders,
+  providerClaimsPath,
+  type ClientMapping,
+  type ProviderAssignment,
+} from "./discovery/assignProviders";
 import { realFsPath, workspaceVisiblePaths, type WorkspaceFolderAlias } from "./discovery/realPath";
-import { discoverClients } from "./discovery/discoverClients";
+import { clientMappingFromTaggedSpec, discoverClients } from "./discovery/discoverClients";
+import { ClientMapTreeProvider } from "./clientMap/clientMapTree";
+import { clientChoiceForAdd } from "./clientMap/chooseClient";
+import { resolveDepotPath } from "./clientMap/depotPath";
+import { saveClientView } from "./clientMap/saveClientView";
+import type { ClientMapNode } from "./clientMap/treeModel";
+import {
+  addDirectoryMapping,
+  addFileMapping,
+  clientRelativePath,
+  removeMapping,
+} from "./clientMap/viewEdits";
 import { HaveCache } from "./p4/haveCache";
 import { havePrintTargets, isMissingHave } from "./p4/havePrint";
 import { ensureTicket } from "./p4/login";
@@ -68,6 +83,8 @@ let workspaceAliases: WorkspaceFolderAlias[] = [];
 let retryingLogin = false;
 let refreshLoop: CoalescedRefresh | undefined;
 let decorations: PerforceFileDecorations;
+let clientMapTree: ClientMapTreeProvider;
+let mapClients: ClientMapping[] = [];
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   output = vscode.window.createOutputChannel("Perforce");
@@ -75,6 +92,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   output.show(true);
   registry = new ProviderRegistry(createVscodeScmApi());
   decorations = new PerforceFileDecorations();
+  clientMapTree = new ClientMapTreeProvider();
   const settings = vscode.workspace.getConfiguration("perforce");
   p4 = new P4Cli(
     configPath(),
@@ -154,6 +172,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     ),
     vscode.commands.registerCommand("perforce.diffRevision", () => diffRevision()),
     vscode.commands.registerCommand("perforce.resetAutoOpen", () => resetAutoOpen(context)),
+    vscode.window.registerTreeDataProvider("perforce.clientMap", clientMapTree),
+    vscode.commands.registerCommand("perforce.clientMap.refresh", () => refresh(context)),
+    vscode.commands.registerCommand("perforce.clientMap.addDirectory", () =>
+      addClientMapPath(context, true),
+    ),
+    vscode.commands.registerCommand("perforce.clientMap.addFile", () =>
+      addClientMapPath(context, false),
+    ),
+    vscode.commands.registerCommand("perforce.clientMap.remove", (node?: ClientMapNode) =>
+      removeClientMapPath(context, node),
+    ),
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       void refresh(context);
     }),
@@ -204,6 +233,8 @@ async function refreshNow(context: vscode.ExtensionContext): Promise<void> {
   haveCache.clear();
   if (explorerFolders.length === 0) {
     registry.sync({ ok: true, assignments: [] });
+    mapClients = [];
+    clientMapTree.replace([], []);
     setStatus("Perforce: no folders");
     return;
   }
@@ -257,13 +288,7 @@ async function refreshNow(context: vscode.ExtensionContext): Promise<void> {
       if (spec.code === 0) {
         discovery = {
           ok: true,
-          clients: [
-            {
-              name: fallbackClient,
-              roots: [parseZtagRecords(spec.stdout)[0]?.Root?.[0] ?? cwd],
-              host: parseZtagRecords(spec.stdout)[0]?.Host?.[0],
-            },
-          ],
+          clients: [clientMappingFromTaggedSpec(fallbackClient, spec.stdout, cwd)],
         };
       }
     }
@@ -272,6 +297,7 @@ async function refreshNow(context: vscode.ExtensionContext): Promise<void> {
     failEmpty(discovery.message);
     return;
   }
+  mapClients = discovery.clients;
 
   const assignment = assignProviders(explorerFolders, discovery.clients);
   const status = registry.sync(assignment);
@@ -337,6 +363,7 @@ async function refreshNow(context: vscode.ExtensionContext): Promise<void> {
     sessions.set(clientName, session);
   }
   decorations.replace(decorationEntries());
+  clientMapTree.replace(mapClients, assignedClients);
 
   await updateFileContexts();
   const names = [...sessions.keys()].join(", ");
@@ -1142,7 +1169,7 @@ function sessionForFile(filePath: string | undefined): Session | undefined {
   }
   const resolved = realFsPath(filePath);
   for (const session of sessions.values()) {
-    if (session.assignment.mappedPaths.some((mapped) => isEqualOrInside(resolved, mapped))) {
+    if (providerClaimsPath(session.assignment, resolved)) {
       return session;
     }
     if (session.opened.some((file) => file.path === resolved)) {
@@ -1316,6 +1343,8 @@ function p4MissingMessage(error: unknown): string {
 function failEmpty(message: string): void {
   registry.sync({ ok: true, assignments: [] });
   sessions.clear();
+  mapClients = [];
+  clientMapTree?.replace([], []);
   decorations.replace([]);
   output.appendLine(redactP4Text(message));
   output.show(true);
@@ -1332,6 +1361,171 @@ function showError(message: string): void {
   output.appendLine(redactP4Text(message));
   output.show(true);
   void vscode.window.showErrorMessage(redactP4Text(message));
+}
+
+async function addClientMapPath(
+  context: vscode.ExtensionContext,
+  directory: boolean,
+): Promise<void> {
+  const assignments = [...sessions.values()].map((session) => session.assignment);
+  const picked = await vscode.window.showOpenDialog({
+    canSelectFiles: !directory,
+    canSelectFolders: directory,
+    canSelectMany: false,
+    openLabel: directory ? "Add Directory" : "Add File",
+  });
+  const localPath = picked?.[0]?.fsPath ? realFsPath(picked[0].fsPath) : undefined;
+  if (!localPath) {
+    return;
+  }
+
+  const choice = clientChoiceForAdd(assignments, localPath);
+  const clientName = await resolveClientChoice(choice);
+  if (!clientName) {
+    return;
+  }
+  const client = mapClients.find((item) => item.name === clientName);
+  if (!client) {
+    showError(`Client ${clientName} is not available.`);
+    return;
+  }
+  if (client.stream) {
+    showError(`Client ${client.name} is a stream client and is read-only.`);
+    return;
+  }
+  if (!clientRelativePath(client, localPath)) {
+    showError(`${localPath} is outside client ${client.name}.`);
+    return;
+  }
+
+  const depot = await resolveDepotPath(sessionP4(), client, localPath, directory);
+  let depotPath = depot.ok ? depot.depotPath : undefined;
+  if (!depot.ok) {
+    depotPath = await vscode.window.showInputBox({
+      prompt: `Depot path for ${localPath}`,
+      value: depot.promptDefault,
+    });
+  }
+  if (!depotPath) {
+    return;
+  }
+
+  const edited = directory
+    ? addDirectoryMapping(client, localPath, depotPath)
+    : addFileMapping(client, localPath, depotPath);
+  if (!edited.ok) {
+    showError(edited.reason);
+    return;
+  }
+  if (edited.noop) {
+    void vscode.window.showInformationMessage(edited.message ?? `${localPath} is already included.`);
+    return;
+  }
+  await saveEditedView(context, client, edited.view);
+}
+
+async function removeClientMapPath(
+  context: vscode.ExtensionContext,
+  node?: ClientMapNode,
+): Promise<void> {
+  if (!node || node.kind !== "view") {
+    showError("Select a Client Map row to remove.");
+    return;
+  }
+  const client = mapClients.find((item) => item.name === node.clientName);
+  if (!client) {
+    showError(`Client ${node.clientName} is not available.`);
+    return;
+  }
+  if (node.readOnly || client.stream) {
+    showError("This Client Map row is read-only.");
+    return;
+  }
+
+  let localPath = node.line.localPath;
+  if (node.line.directory && node.line.kind !== "exclude" && localPath) {
+    const action = await vscode.window.showQuickPick(
+      [
+        { label: "Remove this mapping", value: "line" },
+        { label: "Remove a subdirectory", value: "child" },
+      ],
+      { placeHolder: `Remove mapping for ${localPath}` },
+    );
+    if (!action) {
+      return;
+    }
+    if (action.value === "child") {
+      const picked = await vscode.window.showOpenDialog({
+        canSelectFiles: false,
+        canSelectFolders: true,
+        canSelectMany: false,
+        defaultUri: vscode.Uri.file(localPath),
+        openLabel: "Remove subdirectory",
+      });
+      const child = picked?.[0]?.fsPath ? realFsPath(picked[0].fsPath) : undefined;
+      if (!child) {
+        return;
+      }
+      localPath = child;
+    }
+  }
+  if (!localPath) {
+    showError("This View line has no resolved local path.");
+    return;
+  }
+
+  const confirmed = await vscode.window.showWarningMessage(
+    `Remove mapping ${node.line.raw} for ${localPath} on client ${client.name}? The mapping changes. Opened files outside the new map stay opened but leave the panel.`,
+    { modal: true },
+    "Remove",
+  );
+  if (confirmed !== "Remove") {
+    return;
+  }
+
+  const edited = removeMapping(client, localPath, {
+    rawLine: localPath === node.line.localPath ? node.line.raw : undefined,
+  });
+  if (!edited.ok) {
+    showError(edited.reason);
+    return;
+  }
+  await saveEditedView(context, client, edited.view);
+}
+
+async function saveEditedView(
+  context: vscode.ExtensionContext,
+  client: ClientMapping,
+  nextView: string[],
+): Promise<void> {
+  const saved = await saveClientView({
+    p4: sessionP4(),
+    clientName: client.name,
+    nextView,
+    explorerFolders,
+    clients: mapClients,
+  });
+  if (!saved.ok) {
+    showError(saved.reason);
+    return;
+  }
+  await refresh(context);
+}
+
+async function resolveClientChoice(
+  choice: ReturnType<typeof clientChoiceForAdd>,
+): Promise<string | undefined> {
+  if (choice.kind === "none") {
+    showError("No Perforce client is available to edit.");
+    return undefined;
+  }
+  if (choice.kind === "one") {
+    return choice.clientName;
+  }
+  const picked = await vscode.window.showQuickPick(choice.clientNames, {
+    placeHolder: "Choose the Perforce client to edit",
+  });
+  return picked;
 }
 
 async function refreshActive(): Promise<void> {
