@@ -31,7 +31,8 @@ Repo root is the checkout root. Runtime entry is `src/extension.ts`, compiled to
 | --- | --- |
 | `src/discovery/paths.ts` | Path normalize, inside, overlap |
 | `src/discovery/realPath.ts` | Resolve a symlink path to the real client path, and name the workspace path VS Code shows |
-| `src/discovery/discoverClients.ts` | `p4 clients`, `p4 client -o`, host match, View enrichment |
+| `src/discovery/discoverClients.ts` | `p4 clients`, `p4 client -o`, short and fully qualified host match, View enrichment |
+| `src/discovery/fallbackClient.ts` | Fallback client from `P4CLIENT`, `p4 set`, `P4CONFIG`, then `perforce.client` |
 | `src/discovery/assignProviders.ts` | Explorer folders to one provider per client; apply client View; refuse overlap |
 | `src/p4/parseClients.ts` | `-ztag` client records, including `View` and `View0` lines |
 

@@ -120,6 +120,7 @@
     },
     "commands": [
       { "command": "perforce.refresh", "title": "Refresh", "category": "Perforce", "icon": "$(refresh)" },
+      { "command": "perforce.statusActions", "title": "File Actions", "category": "Perforce" },
       { "command": "perforce.clientMap.refresh", "title": "Refresh Map", "category": "Perforce", "icon": "$(refresh)" },
       { "command": "perforce.clientMap.addDirectory", "title": "Add Directory", "category": "Perforce", "icon": "$(new-folder)" },
       { "command": "perforce.clientMap.addFile", "title": "Add File", "category": "Perforce", "icon": "$(new-file)" },
@@ -189,21 +190,21 @@
         { "command": "perforce.resolveMerge", "when": "scmProvider =~ /^perforce/ && scmResourceState == unresolved" }
       ],
       "scm/resourceGroup/context": [
-        { "command": "perforce.submit", "when": "scmProvider =~ /^perforce/ && scmResourceGroupState == pending", "group": "inline@1" },
+        { "command": "perforce.submit", "when": "scmProvider =~ /^perforce/ && (scmResourceGroupState == pending || scmResourceGroupState == default)", "group": "inline@1" },
         { "command": "perforce.shelve", "when": "scmProvider =~ /^perforce/ && scmResourceGroupState != untracked && scmResourceGroupState != shelved", "group": "inline@2" },
         { "command": "perforce.revert", "when": "scmProvider =~ /^perforce/ && scmResourceGroupState != untracked && scmResourceGroupState != shelved", "group": "inline@3" },
-        { "command": "perforce.editDescription", "when": "scmProvider =~ /^perforce/ && scmResourceGroupState == pending", "group": "inline@4" },
+        { "command": "perforce.editDescription", "when": "scmProvider =~ /^perforce/ && (scmResourceGroupState == pending || scmResourceGroupState == default)", "group": "inline@4" },
         { "command": "perforce.unshelve", "when": "scmProvider =~ /^perforce/ && scmResourceGroupState == shelved", "group": "inline@1" },
         { "command": "perforce.deleteShelf", "when": "scmProvider =~ /^perforce/ && scmResourceGroupState == shelved", "group": "inline@2" },
         { "command": "perforce.add", "when": "scmProvider =~ /^perforce/ && scmResourceGroupState == untracked", "group": "inline@1" },
         { "command": "perforce.createChangelist", "when": "scmProvider =~ /^perforce/" },
-        { "command": "perforce.submit", "when": "scmProvider =~ /^perforce/ && scmResourceGroupState == pending" },
+        { "command": "perforce.submit", "when": "scmProvider =~ /^perforce/ && (scmResourceGroupState == pending || scmResourceGroupState == default)" },
         { "command": "perforce.shelve", "when": "scmProvider =~ /^perforce/ && scmResourceGroupState != untracked && scmResourceGroupState != shelved" },
         { "command": "perforce.shelveAndRevert", "when": "scmProvider =~ /^perforce/ && scmResourceGroupState != untracked && scmResourceGroupState != shelved" },
         { "command": "perforce.unshelve", "when": "scmProvider =~ /^perforce/ && scmResourceGroupState == shelved" },
         { "command": "perforce.deleteShelf", "when": "scmProvider =~ /^perforce/ && scmResourceGroupState == shelved" },
         { "command": "perforce.revert", "when": "scmProvider =~ /^perforce/ && scmResourceGroupState != untracked && scmResourceGroupState != shelved" },
-        { "command": "perforce.editDescription", "when": "scmProvider =~ /^perforce/ && scmResourceGroupState == pending" },
+        { "command": "perforce.editDescription", "when": "scmProvider =~ /^perforce/ && (scmResourceGroupState == pending || scmResourceGroupState == default)" },
         { "command": "perforce.deleteChangelist", "when": "scmProvider =~ /^perforce/ && scmResourceGroupState == pending" }
       ],
       "scm/resourceFolder/context": [
@@ -216,8 +217,8 @@
       ],
       "perforce.explorer": [
         { "command": "perforce.add", "when": "resourcePath in perforce.untrackedFiles" },
-        { "command": "perforce.edit", "when": "resourcePath in perforce.untrackedFiles == false && resourcePath in perforce.openedFiles == false" },
-        { "command": "perforce.delete", "when": "resourcePath in perforce.untrackedFiles == false && resourcePath in perforce.openedFiles == false" },
+        { "command": "perforce.edit", "when": "resourcePath in perforce.depotFiles && resourcePath in perforce.openedFiles == false" },
+        { "command": "perforce.delete", "when": "resourcePath in perforce.depotFiles && resourcePath in perforce.openedFiles == false" },
         { "command": "perforce.openDiff", "when": "resourcePath in perforce.openedFiles" },
         { "command": "perforce.move", "when": "resourcePath in perforce.openedFiles" },
         { "command": "perforce.shelve", "when": "resourcePath in perforce.openedFiles" },
@@ -228,8 +229,8 @@
         { "command": "perforce.resolveMerge", "when": "resourcePath in perforce.unresolvedFiles" }
       ],
       "editor/title": [
-        { "command": "perforce.edit", "when": "resourcePath in perforce.untrackedFiles == false && resourcePath in perforce.openedFiles == false", "group": "navigation" },
-        { "command": "perforce.delete", "when": "resourcePath in perforce.untrackedFiles == false && resourcePath in perforce.openedFiles == false", "group": "navigation" },
+        { "command": "perforce.edit", "when": "resourcePath in perforce.depotFiles && resourcePath in perforce.openedFiles == false", "group": "navigation" },
+        { "command": "perforce.delete", "when": "resourcePath in perforce.depotFiles && resourcePath in perforce.openedFiles == false", "group": "navigation" },
         { "command": "perforce.openDiff", "when": "resourcePath in perforce.openedFiles", "group": "navigation" },
         { "command": "perforce.saveDescription", "when": "perforce.descriptionEditor", "group": "navigation" }
       ],

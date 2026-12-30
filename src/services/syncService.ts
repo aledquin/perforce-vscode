@@ -1,5 +1,6 @@
 import { fileCommand } from "../p4/p4Args";
 import type { P4Result, P4Runner } from "../p4/p4Cli";
+import { parseDirPaths, parseFilePaths } from "../depotBrowser/parseDepot";
 import {
   childQueryPaths,
   folderWildcard,
@@ -59,7 +60,10 @@ async function syncPaths(
       continue;
     }
     try {
-      const children = await childQueryPaths(path.slice(0, -4), listDir);
+      const folder = path.slice(0, -4);
+      const children = folder.startsWith("//")
+        ? await depotChildPaths(p4, client, folder)
+        : await childQueryPaths(folder, listDir);
       if (children.length === 0) {
         return result;
       }
@@ -73,4 +77,19 @@ async function syncPaths(
     return result;
   }
   return syncPaths(p4, client, expanded, listDir);
+}
+
+async function depotChildPaths(p4: P4Runner, client: string, depotPath: string): Promise<string[]> {
+  const glob = `${depotPath.replace(/\/+$/, "")}/*`;
+  const [dirs, files] = await Promise.all([
+    p4.run(["-ztag", "dirs", glob], { client }),
+    p4.run(["-ztag", "files", glob], { client }),
+  ]);
+  if (dirs.code !== 0 || files.code !== 0) {
+    return [];
+  }
+  return [
+    ...parseDirPaths(dirs.stdout).map((dir) => `${dir.replace(/\/+$/, "")}/...`),
+    ...parseFilePaths(files.stdout),
+  ];
 }

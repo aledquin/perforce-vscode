@@ -23,9 +23,14 @@ export class CoalescedRefresh {
         this.dirty = false;
         await this.work();
       }
-    } finally {
+    } catch (error) {
       this.scheduled = false;
+      if (this.dirty) {
+        void this.request();
+      }
+      throw error;
     }
+    this.scheduled = false;
     if (this.dirty) {
       await this.request();
     }

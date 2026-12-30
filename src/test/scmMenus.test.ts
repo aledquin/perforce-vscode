@@ -43,7 +43,13 @@ describe("SCM file and changelist actions", () => {
     const submit = groupMenus.filter((item) => item.command === "perforce.submit");
     const unshelve = groupMenus.filter((item) => item.command === "perforce.unshelve");
 
-    assert.ok(submit.every((item) => item.when?.includes("scmResourceGroupState == pending")));
+    assert.ok(
+      submit.every(
+        (item) =>
+          item.when?.includes("scmResourceGroupState == pending") &&
+          item.when.includes("scmResourceGroupState == default"),
+      ),
+    );
     assert.ok(unshelve.every((item) => item.when?.includes("scmResourceGroupState == shelved")));
   });
 });

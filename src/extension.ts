@@ -9,6 +9,7 @@ import {
 } from "./discovery/assignProviders";
 import { realFsPath, workspaceVisiblePaths, type WorkspaceFolderAlias } from "./discovery/realPath";
 import { clientMappingFromTaggedSpec, discoverClients } from "./discovery/discoverClients";
+import { resolveFallbackClient } from "./discovery/fallbackClient";
 import { ClientMapTreeProvider } from "./clientMap/clientMapTree";
 import { DepotBrowserTreeProvider } from "./depotBrowser/depotBrowserTree";
 import {
@@ -76,6 +77,7 @@ type Session = {
   assignment: ProviderAssignment;
   opened: { path: string; change: string; unresolved: boolean; depotFile: string }[];
   untracked: string[];
+  depotFiles: string[];
   changelists: ChangelistSnapshot[];
 };
 
@@ -114,7 +116,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
   refreshLoop = new CoalescedRefresh(() => refreshNow(context));
   statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
-  statusBar.command = "perforce.refresh";
+  statusBar.command = "perforce.statusActions";
   const refreshSoon = debounce(400, () => {
     if (vscode.workspace.getConfiguration("perforce").get("autoRefresh") !== false) {
       void refresh(context);
@@ -135,6 +137,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       provideTextDocumentContent: (uri) => shelvedContent(uri),
     }),
     vscode.commands.registerCommand("perforce.refresh", () => refresh(context)),
+    vscode.commands.registerCommand("perforce.statusActions", () => showStatusActions(context)),
     vscode.commands.registerCommand("perforce.showOutput", () => output.show()),
     vscode.commands.registerCommand("perforce.login", () => refresh(context)),
     vscode.commands.registerCommand("perforce.createChangelist", (arg?: unknown) => createChangelist(arg)),
@@ -306,7 +309,13 @@ async function refreshNow(context: vscode.ExtensionContext): Promise<void> {
     process.env.P4USER;
   let discovery = await discoverClients(sessionP4(), undefined, user);
   if (!discovery.ok) {
-    const fallbackClient = settings.get<string>("client")?.trim();
+    const setResult = await p4.run(["set"], { cwd });
+    const fallbackClient = resolveFallbackClient({
+      envClient: process.env.P4CLIENT,
+      p4SetOutput: setResult.stdout,
+      p4ConfigText: readP4Config(cwd),
+      settingsClient: settings.get<string>("client"),
+    });
     if (fallbackClient) {
       const spec = await runP4(["-ztag", "client", "-o", fallbackClient], { cwd });
       if (spec.code === 0) {
@@ -373,6 +382,7 @@ async function refreshNow(context: vscode.ExtensionContext): Promise<void> {
           depotFile: file.depotFile,
         })),
         untracked: item.workspace.untracked,
+        depotFiles: await loadDepotFiles(sessionP4(), item.assigned, item.workspace),
         changelists: item.workspace.changelists,
       });
       continue;
@@ -822,10 +832,14 @@ async function submitChangelist(
   }
   const args = changelist === "default" ? ["submit", "-d", description] : ["submit", "-c", changelist];
   const result = await runP4(args, { client: session.assignment.clientName });
+  const handle = registry.providerForClient(session.assignment.clientName);
   if (result.code !== 0) {
-    showError(result.stderr || result.stdout);
+    const message = (result.stderr || result.stdout).trim() || "Submit failed.";
+    handle?.showSubmitError?.(message);
+    showError(message);
     return false;
   }
+  handle?.clearSubmitError?.();
   await refreshActive();
   return true;
 }
@@ -837,7 +851,10 @@ async function editDescription(args: unknown[]): Promise<void> {
     return;
   }
   if (target.changelist === "default") {
-    showError("The default changelist has no description to edit. Create a numbered changelist first.");
+    await vscode.commands.executeCommand("workbench.view.scm");
+    void vscode.window.showInformationMessage(
+      "Edit the default changelist description in the Source Control input box.",
+    );
     return;
   }
   const spec = await runP4(["change", "-o", target.changelist], { client: target.client });
@@ -967,15 +984,28 @@ async function maybeAutoOpen(
   const remembered =
     context.globalState.get<string>("perforce.autoOpen") ??
     vscode.workspace.getConfiguration("perforce").get<string>("autoOpenOnSave");
-  const changelist = "default";
+  let changelist = "default";
   let choice = remembered === "ask" ? undefined : remembered;
   if (!choice) {
     choice = await vscode.window.showInformationMessage(
       `Open ${path.basename(document.uri.fsPath)} in Perforce automatically?\nIt will land in: ${changelist}`,
       "Yes",
+      "Choose changelist",
       "No",
     );
-    if (choice) {
+    if (choice === "Choose changelist") {
+      const picked = await chooseChangelist(session);
+      if (!picked) {
+        return;
+      }
+      changelist = picked;
+      choice = await vscode.window.showInformationMessage(
+        `Open ${path.basename(document.uri.fsPath)} in Perforce automatically?\nIt will land in: ${changelist}`,
+        "Yes",
+        "No",
+      );
+    }
+    if (choice === "Yes" || choice === "No") {
       await context.globalState.update("perforce.autoOpen", choice);
     }
   }
@@ -1133,9 +1163,18 @@ async function updateFileContexts(): Promise<void> {
       }
     }
   }
+  const depotFiles: Record<string, boolean> = {};
+  for (const session of sessions.values()) {
+    for (const file of session.depotFiles) {
+      for (const visible of workspaceVisiblePaths(file, workspaceAliases)) {
+        depotFiles[visible] = true;
+      }
+    }
+  }
   await vscode.commands.executeCommand("setContext", "perforce.openedFiles", opened);
   await vscode.commands.executeCommand("setContext", "perforce.unresolvedFiles", unresolved);
   await vscode.commands.executeCommand("setContext", "perforce.untrackedFiles", untracked);
+  await vscode.commands.executeCommand("setContext", "perforce.depotFiles", depotFiles);
 }
 
 function sessionP4(): { run(args: string[], options?: P4RunOptions): Promise<P4Result> } {
@@ -1380,7 +1419,65 @@ function failEmpty(message: string): void {
 
 function setStatus(text: string): void {
   statusBar.text = text;
+  statusBar.tooltip = "Perforce file actions";
   statusBar.show();
+}
+
+async function showStatusActions(context: vscode.ExtensionContext): Promise<void> {
+  const picked = await vscode.window.showQuickPick(
+    [
+      { label: "Refresh", command: "perforce.refresh" },
+      { label: "Sync Open Folders", command: "perforce.sync" },
+      { label: "Open for Edit", command: "perforce.edit" },
+      { label: "Submit", command: "perforce.submitDefault" },
+    ],
+    { placeHolder: "Perforce file actions" },
+  );
+  if (!picked) {
+    return;
+  }
+  if (picked.command === "perforce.refresh") {
+    await refresh(context);
+    return;
+  }
+  await vscode.commands.executeCommand(picked.command);
+}
+
+async function loadDepotFiles(
+  runner: { run(args: string[], options?: P4RunOptions): Promise<P4Result> },
+  assignment: ProviderAssignment,
+  workspace: { opened: { clientFile: string }[]; changelists: ChangelistSnapshot[] },
+): Promise<string[]> {
+  const files = new Set<string>();
+  for (const file of workspace.opened) {
+    files.add(file.clientFile);
+  }
+  for (const changelist of workspace.changelists) {
+    for (const file of changelist.files) {
+      if (file.action === "dirty") {
+        files.add(file.path);
+      }
+    }
+  }
+  for (const mapped of assignment.mappedPaths) {
+    try {
+      const result = await runner.run(["-ztag", "have", `${mapped.replace(/\/+$/, "")}/...`], {
+        client: assignment.clientName,
+      });
+      if (result.code !== 0) {
+        continue;
+      }
+      for (const record of parseZtagRecords(result.stdout)) {
+        const local = record.path?.[0] ?? record.clientFile?.[0];
+        if (local) {
+          files.add(local);
+        }
+      }
+    } catch {
+      // Keep opened and dirty depot files when have cannot list the mapping.
+    }
+  }
+  return [...files];
 }
 
 function showError(message: string): void {

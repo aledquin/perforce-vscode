@@ -162,7 +162,8 @@ describe("status maxresults split", () => {
       },
     });
 
-    assert.deepEqual(statusCalls, ["/work/...", "/work/src/...", "/work/notes.txt"]);
+    assert.equal(statusCalls[0], "/work/...");
+    assert.deepEqual(statusCalls.slice(1).sort(), ["/work/notes.txt", "/work/src/..."]);
     assert.deepEqual(workspace.untracked.sort(), ["/work/notes.txt", "/work/src/app.ts"]);
     assert.equal(workspace.warnings.some((warning) => /too large/i.test(warning)), false);
   });
