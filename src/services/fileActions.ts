@@ -11,7 +11,7 @@ export async function readFileState(
   const result = await p4.run(["-ztag", "fstat", filePath], { client });
   const record = parseZtagRecords(result.stdout)[0];
   if (!record || result.code !== 0) {
-    return "untracked";
+    return "unknown";
   }
   if (record.unresolved) {
     return "unresolved";

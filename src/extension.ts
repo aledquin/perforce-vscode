@@ -23,6 +23,13 @@ import {
   revertFiles,
 } from "./services/fileActions";
 import { resolveArgs, type ResolveChoice } from "./services/resolveService";
+import {
+  filesForChangelist,
+  isGroupArg,
+  resolveCommandTarget,
+  selectedCommandPaths,
+  syncRootsForAssignment,
+} from "./services/commandTarget";
 import { collectSelectedPaths } from "./services/selection";
 import { buildSyncArgs } from "./services/syncService";
 import { loadClientWorkspace } from "./services/workspaceService";
@@ -74,7 +81,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.commands.registerCommand("perforce.refresh", () => refresh(context)),
     vscode.commands.registerCommand("perforce.login", () => refresh(context)),
-    vscode.commands.registerCommand("perforce.createChangelist", () => createChangelist()),
+    vscode.commands.registerCommand("perforce.createChangelist", (arg?: unknown) => createChangelist(arg)),
     vscode.commands.registerCommand("perforce.sync", () => syncOpenFolders()),
     vscode.commands.registerCommand("perforce.openDiff", (uri: vscode.Uri) => openDiff(uri)),
     vscode.commands.registerCommand("perforce.openShelvedDiff", (uri: vscode.Uri) => openShelvedDiff(uri)),
@@ -152,6 +159,7 @@ async function refresh(context: vscode.ExtensionContext): Promise<void> {
   }
 
   const cwd = explorerFolders[0];
+  p4.setCwd(cwd);
   let port: string | undefined;
   try {
     port = await resolvePort(cwd);
@@ -278,8 +286,11 @@ async function ensureTrust(cwd: string): Promise<boolean> {
   return true;
 }
 
-async function createChangelist(): Promise<string | undefined> {
-  const session = firstSession();
+async function createChangelist(sessionArg?: Session | unknown): Promise<string | undefined> {
+  const session =
+    sessionArg && typeof sessionArg === "object" && "assignment" in sessionArg
+      ? (sessionArg as Session)
+      : sessionFromSourceControl(sessionArg) ?? firstSession();
   if (!session) {
     return undefined;
   }
@@ -302,10 +313,10 @@ async function createChangelist(): Promise<string | undefined> {
 }
 
 async function syncOpenFolders(): Promise<void> {
-  const paths = explorerFolders.map((folder) => `${folder}/...`);
   try {
-    const args = buildSyncArgs(paths);
     for (const session of sessions.values()) {
+      const roots = syncRootsForAssignment(session.assignment.mappedPaths, explorerFolders);
+      const args = buildSyncArgs(roots.map((root) => `${root}/...`));
       const result = await runP4(args, { client: session.assignment.clientName });
       output.appendLine(redactP4Text(result.stdout || result.stderr));
       if (result.code !== 0) {
@@ -375,6 +386,10 @@ async function openSelected(
   }
   for (const file of files) {
     const state = await readFileState(p4, session.assignment.clientName, file);
+    if (state === "unknown") {
+      showError(`Could not read Perforce state for ${file}.`);
+      return;
+    }
     if (action === "add" && state !== "untracked") {
       showError(`${file} is already in the depot.`);
       return;
@@ -442,7 +457,7 @@ async function moveSelected(uri?: unknown, extra?: unknown): Promise<void> {
 
 async function shelveSelected(arg: unknown, extra: unknown, revertAfter: boolean): Promise<void> {
   const selected = selectedFiles(arg, extra);
-  const target = changelistTarget(arg);
+  const target = changelistTarget(arg, extra);
   if (!target) {
     return;
   }
@@ -499,13 +514,15 @@ async function submitDefault(arg?: unknown): Promise<void> {
   if (!session || !handle) {
     return;
   }
-  await submitChangelist(
+  const submitted = await submitChangelist(
     session,
     "default",
     sourceControlInput(handle),
-    session.opened.filter((file) => file.change === "default" || file.change === "new").map((file) => file.path),
+    filesForChangelist(session.opened, "default"),
   );
-  clearSourceControlInput(handle);
+  if (submitted) {
+    clearSourceControlInput(handle);
+  }
 }
 
 async function submitNumbered(arg: unknown): Promise<void> {
@@ -514,8 +531,29 @@ async function submitNumbered(arg: unknown): Promise<void> {
   if (!target || !session) {
     return;
   }
+  if (target.changelist === "default") {
+    const handle = registry.providerForClient(session.assignment.clientName);
+    if (!handle) {
+      return;
+    }
+    const submitted = await submitChangelist(
+      session,
+      "default",
+      sourceControlInput(handle),
+      filesForChangelist(session.opened, "default"),
+    );
+    if (submitted) {
+      clearSourceControlInput(handle);
+    }
+    return;
+  }
   const description = await changelistDescription(target.client, target.changelist);
-  await submitChangelist(session, target.changelist, description, target.files);
+  await submitChangelist(
+    session,
+    target.changelist,
+    description,
+    filesForChangelist(session.opened, target.changelist),
+  );
 }
 
 async function submitChangelist(
@@ -523,7 +561,7 @@ async function submitChangelist(
   changelist: string,
   description: string,
   files: string[],
-): Promise<void> {
+): Promise<boolean> {
   const unresolved = session.opened.some(
     (file) =>
       file.unresolved &&
@@ -532,7 +570,7 @@ async function submitChangelist(
   const allowed = canSubmitChangelist({ description, files, unresolved });
   if (!allowed.ok) {
     showError(allowed.reason);
-    return;
+    return false;
   }
   if (vscode.workspace.getConfiguration("perforce").get("confirmSubmit") !== false) {
     const choice = await vscode.window.showWarningMessage(
@@ -541,16 +579,17 @@ async function submitChangelist(
       "Submit",
     );
     if (choice !== "Submit") {
-      return;
+      return false;
     }
   }
   const args = changelist === "default" ? ["submit", "-d", description] : ["submit", "-c", changelist];
   const result = await runP4(args, { client: session.assignment.clientName });
   if (result.code !== 0) {
     showError(result.stderr || result.stdout);
-    return;
+    return false;
   }
   await refreshActive();
+  return true;
 }
 
 async function editDescription(arg: unknown): Promise<void> {
@@ -722,7 +761,7 @@ async function chooseChangelist(session: Session): Promise<string | undefined> {
   if (picked.id !== "new") {
     return picked.id;
   }
-  return createChangelist();
+  return createChangelist(session);
 }
 
 async function haveContent(filePath: string): Promise<string> {
@@ -739,7 +778,9 @@ async function haveContent(filePath: string): Promise<string> {
 }
 
 async function shelvedContent(uri: vscode.Uri): Promise<string> {
-  const session = sessionForFile(uri.query) ?? firstSession();
+  const changelistId = uri.path.replace(/^\//, "");
+  const session =
+    sessionForShelved(changelistId, uri.query) ?? sessionForFile(uri.query) ?? firstSession();
   if (!session) {
     return "";
   }
@@ -807,17 +848,13 @@ async function runP4(args: string[], options?: P4RunOptions): Promise<P4Result> 
 }
 
 function selectedFiles(uri?: unknown, extra?: unknown): string[] {
-  const collected = collectSelectedPaths(uri, extra);
-  if (collected.length > 0) {
-    return collected;
-  }
   const editor = vscode.window.activeTextEditor;
-  return editor ? [editor.document.uri.fsPath] : [];
+  return selectedCommandPaths(uri, extra, editor?.document.uri.fsPath);
 }
 
 function sessionForFile(filePath: string | undefined): Session | undefined {
   if (!filePath) {
-    return firstSession();
+    return undefined;
   }
   for (const session of sessions.values()) {
     if (session.assignment.mappedPaths.some((mapped) => filePath === mapped || filePath.startsWith(`${mapped}/`))) {
@@ -847,34 +884,57 @@ function firstSession(): Session | undefined {
   return sessions.values().next().value;
 }
 
-function changelistTarget(arg: unknown): { client: string; changelist: string; files: string[] } | undefined {
-  const groupId =
-    arg && typeof arg === "object" && "id" in arg ? String((arg as { id: string }).id) : undefined;
+function changelistTarget(arg: unknown, extra?: unknown): { client: string; changelist: string; files: string[] } | undefined {
+  const selected = collectSelectedPaths(arg, extra);
   const groupFiles =
     arg && typeof arg === "object" && "resourceStates" in arg
       ? ((arg as { resourceStates: { resourceUri?: { fsPath?: string } }[] }).resourceStates ?? [])
           .map((state) => state.resourceUri?.fsPath)
           .filter((file): file is string => Boolean(file))
       : [];
-  const session = sessionForFile(groupFiles[0]) ?? firstSession();
+  const session =
+    sessionForFile(selected[0] ?? groupFiles[0]) ??
+    sessionForGroup(arg) ??
+    firstSession();
   if (!session) {
     return undefined;
   }
-  if (groupId) {
-    const changelist = groupId.replace(/-shelved$/, "");
-    const files =
-      groupFiles.length > 0
-        ? groupFiles
-        : session.opened.filter((file) => file.change === changelist).map((file) => file.path);
-    return { client: session.assignment.clientName, changelist, files };
+  return resolveCommandTarget({
+    arg,
+    extra,
+    clientName: session.assignment.clientName,
+    opened: session.opened,
+  });
+}
+
+function sessionForGroup(arg: unknown): Session | undefined {
+  if (!isGroupArg(arg)) {
+    return undefined;
   }
-  return {
-    client: session.assignment.clientName,
-    changelist: "default",
-    files: session.opened
-      .filter((file) => file.change === "default" || file.change === "new")
-      .map((file) => file.path),
-  };
+  const groupId = String((arg as { id: string }).id);
+  for (const session of sessions.values()) {
+    const handle = registry.providerForClient(session.assignment.clientName);
+    if (handle?.groups.some((group) => group.id === groupId)) {
+      return session;
+    }
+  }
+  return undefined;
+}
+
+function sessionForShelved(changelist: string, query: string): Session | undefined {
+  for (const session of sessions.values()) {
+    const handle = registry.providerForClient(session.assignment.clientName);
+    if (
+      handle?.groups.some(
+        (group) =>
+          group.id === `${changelist}-shelved` &&
+          group.resourceStates.some((state) => state.path === query || query.startsWith("//")),
+      )
+    ) {
+      return session;
+    }
+  }
+  return sessionForFile(query);
 }
 
 function shelvedChangelistFor(session: Session, filePath: string): string {

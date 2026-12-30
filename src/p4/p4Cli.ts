@@ -22,6 +22,7 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 export class P4Cli implements P4Runner {
   private readonly writes = new WriteQueue();
   private readonly envOverlay: Record<string, string> = {};
+  private defaultCwd: string | undefined;
 
   constructor(
     private readonly binary: string = "p4",
@@ -31,6 +32,10 @@ export class P4Cli implements P4Runner {
 
   setEnv(name: string, value: string): void {
     this.envOverlay[name] = value;
+  }
+
+  setCwd(cwd: string | undefined): void {
+    this.defaultCwd = cwd;
   }
 
   run(args: string[], options?: P4RunOptions): Promise<P4Result> {
@@ -47,7 +52,7 @@ export class P4Cli implements P4Runner {
 
     return new Promise((resolve, reject) => {
       const child = spawn(this.binary, argv, {
-        cwd: options?.cwd,
+        cwd: options?.cwd ?? this.defaultCwd,
         env: { ...process.env, ...this.envOverlay },
         stdio: ["pipe", "pipe", "pipe"],
       });
