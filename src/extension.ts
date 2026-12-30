@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { assignProviders, type ProviderAssignment } from "./discovery/assignProviders";
+import { isEqualOrInside } from "./discovery/paths";
 import { discoverClients } from "./discovery/discoverClients";
 import { HaveCache } from "./p4/haveCache";
 import { ensureTicket } from "./p4/login";
@@ -54,6 +55,7 @@ const sessions = new Map<string, Session>();
 const haveCache = new HaveCache();
 let explorerFolders: string[] = [];
 let retryingLogin = false;
+let refreshQueue: Promise<void> = Promise.resolve();
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   output = vscode.window.createOutputChannel("Perforce");
@@ -82,7 +84,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("perforce.refresh", () => refresh(context)),
     vscode.commands.registerCommand("perforce.login", () => refresh(context)),
     vscode.commands.registerCommand("perforce.createChangelist", (arg?: unknown) => createChangelist(arg)),
-    vscode.commands.registerCommand("perforce.sync", () => syncOpenFolders()),
+    vscode.commands.registerCommand("perforce.sync", (arg?: unknown) => syncOpenFolders(arg)),
     vscode.commands.registerCommand("perforce.openDiff", (uri: vscode.Uri) => openDiff(uri)),
     vscode.commands.registerCommand("perforce.openShelvedDiff", (uri: vscode.Uri) => openShelvedDiff(uri)),
     vscode.commands.registerCommand("perforce.add", (uri?: unknown, extra?: unknown) =>
@@ -149,8 +151,16 @@ export function deactivate(): void {
 }
 
 async function refresh(context: vscode.ExtensionContext): Promise<void> {
+  const run = refreshQueue.then(() => refreshNow(context), () => refreshNow(context));
+  refreshQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+async function refreshNow(context: vscode.ExtensionContext): Promise<void> {
   explorerFolders = realExplorerPaths();
-  sessions.clear();
   haveCache.clear();
   if (explorerFolders.length === 0) {
     registry.sync({ ok: true, assignments: [] });
@@ -236,6 +246,7 @@ async function refresh(context: vscode.ExtensionContext): Promise<void> {
     return;
   }
 
+  const nextSessions = new Map<string, Session>();
   for (const assigned of assignment.ok ? assignment.assignments : []) {
     await runP4(["-ztag", "info"], { client: assigned.clientName, cwd });
     await runP4(["-ztag", "client", "-o", assigned.clientName], {
@@ -248,7 +259,7 @@ async function refresh(context: vscode.ExtensionContext): Promise<void> {
         output.appendLine(redactP4Text(warning));
       }
       registry.applyChangelists(assigned.clientName, workspace.changelists);
-      sessions.set(assigned.clientName, {
+      nextSessions.set(assigned.clientName, {
         assignment: assigned,
         opened: workspace.opened.map((file) => ({
           path: file.clientFile,
@@ -262,7 +273,15 @@ async function refresh(context: vscode.ExtensionContext): Promise<void> {
       const message = error instanceof Error ? error.message : String(error);
       output.appendLine(redactP4Text(message));
       void vscode.window.showErrorMessage(redactP4Text(message));
+      const previous = sessions.get(assigned.clientName);
+      if (previous) {
+        nextSessions.set(assigned.clientName, previous);
+      }
     }
+  }
+  sessions.clear();
+  for (const [clientName, session] of nextSessions) {
+    sessions.set(clientName, session);
   }
 
   await updateFileContexts();
@@ -299,7 +318,7 @@ async function createChangelist(sessionArg?: Session | unknown): Promise<string 
   const session =
     sessionArg && typeof sessionArg === "object" && "assignment" in sessionArg
       ? (sessionArg as Session)
-      : sessionFromSourceControl(sessionArg) ?? firstSession();
+      : sessionFromSourceControl(sessionArg) ?? sessionForGroup(sessionArg) ?? firstSession();
   if (!session) {
     return undefined;
   }
@@ -321,9 +340,11 @@ async function createChangelist(sessionArg?: Session | unknown): Promise<string 
   return parseCreatedChangelistNumber(created.stdout);
 }
 
-async function syncOpenFolders(): Promise<void> {
+async function syncOpenFolders(arg?: unknown): Promise<void> {
   try {
-    for (const session of sessions.values()) {
+    const focused = sessionFromSourceControl(arg);
+    const targets = focused ? [focused] : [...sessions.values()];
+    for (const session of targets) {
       const roots = syncRootsForAssignment(session.assignment.mappedPaths, explorerFolders);
       const args = buildSyncArgs(roots.map((root) => `${root}/...`));
       const result = await runP4(args, { client: session.assignment.clientName });
@@ -388,8 +409,10 @@ async function openSelected(
   uri?: unknown,
   extra?: unknown,
 ): Promise<void> {
-  const files = selectedFiles(uri, extra);
-  const session = sessionForFile(files[0]);
+  const selected = selectedFiles(uri, extra);
+  const target = changelistTarget(uri, extra);
+  const files = selected.length > 0 ? selected : target?.files ?? [];
+  const session = sessionForFile(files[0]) ?? (target ? sessions.get(target.client) : undefined);
   if (!session || files.length === 0) {
     return;
   }
@@ -422,6 +445,9 @@ async function openSelected(
 
 async function revertSelected(uri?: unknown, extra?: unknown): Promise<void> {
   const target = changelistTarget(uri);
+  if (target?.kind === "shelved" || target?.kind === "untracked") {
+    return;
+  }
   const files = selectedFiles(uri, extra);
   const revertPaths = files.length > 0 ? files : target?.files ?? [];
   const session = sessionForFile(revertPaths[0]) ?? (target ? sessions.get(target.client) : undefined);
@@ -467,15 +493,21 @@ async function moveSelected(uri?: unknown, extra?: unknown): Promise<void> {
 async function shelveSelected(arg: unknown, extra: unknown, revertAfter: boolean): Promise<void> {
   const selected = selectedFiles(arg, extra);
   const target = changelistTarget(arg, extra);
-  if (!target) {
+  if (!target || target.kind !== "pending") {
     return;
   }
   const files = selected.length > 0 ? selected : target.files;
-  const args = files.length > 0 ? ["shelve", "-c", target.changelist, ...files] : ["shelve", "-c", target.changelist];
-  const result = await runP4(args, { client: target.client });
-  if (result.code !== 0) {
-    showError(result.stderr || result.stdout);
-    return;
+  const shelves = selected.length > 0 ? target.shelves : [{ changelist: target.changelist, files }];
+  for (const shelf of shelves) {
+    const args =
+      shelf.files.length > 0
+        ? ["shelve", "-c", shelf.changelist, ...shelf.files]
+        : ["shelve", "-c", shelf.changelist];
+    const result = await runP4(args, { client: target.client });
+    if (result.code !== 0) {
+      showError(result.stderr || result.stdout);
+      return;
+    }
   }
   if (revertAfter && files.length > 0) {
     await revertFiles(p4, target.client, files);
@@ -485,7 +517,7 @@ async function shelveSelected(arg: unknown, extra: unknown, revertAfter: boolean
 
 async function unshelve(arg: unknown): Promise<void> {
   const target = changelistTarget(arg);
-  if (!target) {
+  if (!target || target.kind !== "shelved") {
     return;
   }
   const result = await runP4(["unshelve", "-s", target.changelist, "-c", target.changelist], {
@@ -499,7 +531,7 @@ async function unshelve(arg: unknown): Promise<void> {
 
 async function deleteShelf(arg: unknown): Promise<void> {
   const target = changelistTarget(arg);
-  if (!target) {
+  if (!target || target.kind !== "shelved") {
     return;
   }
   const choice = await vscode.window.showWarningMessage(
@@ -537,7 +569,7 @@ async function submitDefault(arg?: unknown): Promise<void> {
 async function submitNumbered(arg: unknown): Promise<void> {
   const target = changelistTarget(arg);
   const session = target ? sessions.get(target.client) : undefined;
-  if (!target || !session) {
+  if (!target || !session || target.kind !== "pending") {
     return;
   }
   if (target.changelist === "default") {
@@ -603,7 +635,7 @@ async function submitChangelist(
 
 async function editDescription(arg: unknown): Promise<void> {
   const target = changelistTarget(arg);
-  if (!target || target.changelist === "default") {
+  if (!target || target.kind !== "pending" || target.changelist === "default") {
     return;
   }
   const spec = await runP4(["change", "-o", target.changelist], { client: target.client });
@@ -626,7 +658,7 @@ async function editDescription(arg: unknown): Promise<void> {
 
 async function deleteChangelist(arg: unknown): Promise<void> {
   const target = changelistTarget(arg);
-  if (!target || target.changelist === "default" || target.files.length > 0) {
+  if (!target || target.kind !== "pending" || target.changelist === "default" || target.files.length > 0) {
     showError("Only an empty numbered changelist can be deleted.");
     return;
   }
@@ -866,7 +898,7 @@ function sessionForFile(filePath: string | undefined): Session | undefined {
     return undefined;
   }
   for (const session of sessions.values()) {
-    if (session.assignment.mappedPaths.some((mapped) => filePath === mapped || filePath.startsWith(`${mapped}/`))) {
+    if (session.assignment.mappedPaths.some((mapped) => isEqualOrInside(filePath, mapped))) {
       return session;
     }
   }
@@ -893,7 +925,7 @@ function firstSession(): Session | undefined {
   return sessions.values().next().value;
 }
 
-function changelistTarget(arg: unknown, extra?: unknown): { client: string; changelist: string; files: string[] } | undefined {
+function changelistTarget(arg: unknown, extra?: unknown): ReturnType<typeof resolveCommandTarget> {
   const selected = collectSelectedPaths(arg, extra);
   const groupFiles =
     arg && typeof arg === "object" && "resourceStates" in arg

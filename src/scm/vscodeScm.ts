@@ -16,6 +16,26 @@ class VscodeResourceGroup implements ResourceGroupHandle {
     return this.group.label;
   }
 
+  set label(value: string) {
+    this.group.label = value;
+  }
+
+  get contextValue(): string | undefined {
+    return this.group.contextValue;
+  }
+
+  set contextValue(value: string | undefined) {
+    this.group.contextValue = value;
+  }
+
+  get hideWhenEmpty(): boolean | undefined {
+    return this.group.hideWhenEmpty;
+  }
+
+  set hideWhenEmpty(value: boolean | undefined) {
+    this.group.hideWhenEmpty = value;
+  }
+
   get resourceStates(): { path: string; action: string }[] {
     return this.group.resourceStates.map((state) => ({
       path: state.resourceUri.fsPath,
@@ -92,9 +112,9 @@ class VscodeSourceControl implements SourceControlHandle {
   }
 
   createResourceGroup(id: string, label: string): ResourceGroupHandle {
-    const group = new VscodeResourceGroup(
-      this.sourceControl.createResourceGroup(id, label),
-    );
+    const created = this.sourceControl.createResourceGroup(id, label);
+    created.hideWhenEmpty = false;
+    const group = new VscodeResourceGroup(created);
     this.groups.push(group);
     return group;
   }

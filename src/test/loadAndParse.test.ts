@@ -219,4 +219,43 @@ describe("workspace load", () => {
     assert.equal(numbered?.description, "Fix login");
     assert.equal(workspace.warnings.length > 0, true);
   });
+
+  it("still lists numbered opened files when pending changelist listing fails", async () => {
+    const assignment: ProviderAssignment = {
+      clientName: "workshop",
+      mappedPaths: ["/work"],
+      rootUriPath: "/work",
+    };
+    const p4: P4Runner = {
+      async run(args: string[]): Promise<P4Result> {
+        const key = args.join(" ");
+        if (key === "-ztag opened") {
+          return {
+            code: 0,
+            stdout: [
+              "... depotFile //depot/app.ts",
+              "... path /work/app.ts",
+              "... action edit",
+              "... change 1842",
+              "... client workshop",
+              "",
+            ].join("\n"),
+            stderr: "",
+          };
+        }
+        if (key.startsWith("-ztag changes -s pending")) {
+          return { code: 1, stdout: "", stderr: "p4 changes failed" };
+        }
+        if (key.startsWith("-ztag status") || key.startsWith("-ztag changes -s shelved")) {
+          return { code: 0, stdout: "", stderr: "" };
+        }
+        throw new Error(`unexpected ${key}`);
+      },
+    };
+
+    const workspace = await loadClientWorkspace(p4, assignment, ["/work"]);
+    const numbered = workspace.changelists.find((group) => group.id === "1842");
+    assert.deepEqual(numbered?.files, [{ path: "/work/app.ts", action: "edit" }]);
+    assert.equal(workspace.warnings.length > 0, true);
+  });
 });

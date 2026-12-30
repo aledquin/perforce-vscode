@@ -47,6 +47,13 @@ export async function loadClientWorkspace(
       description: change.description,
       files: (byChange.get(change.id) ?? []).map(toSnapshotFile),
     })),
+    ...[...byChange.keys()]
+      .filter((id) => id !== "default" && !pending.some((change) => change.id === id))
+      .map((id) => ({
+        id,
+        description: id,
+        files: (byChange.get(id) ?? []).map(toSnapshotFile),
+      })),
   ];
 
   await appendShelved(p4, assignment, changelists, warnings);
