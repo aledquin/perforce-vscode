@@ -10,4 +10,4 @@ This repository is a Cursor / VS Code Perforce Source Control extension. Before 
 6. `.cursor/skills/perforce-scm-planning-scope/SKILL.md` — how to keep a new panel separate from later plan work
 7. `.cursor/skills/perforce-scm-checklist/SKILL.md` — the living task list, and how to update it
 
-The locked product plan is `docs/perforce-scm-panel-plan.md`. The living task list is `docs/perforce-scm-checklist.md`. If a skill and the code disagree, trust the code and say the skill is stale.
+The locked product plan is `docs/perforce-scm-panel-plan.md`. The locked client-map follow-up is `docs/perforce-client-map-plan.md`. The living task list is `docs/perforce-scm-checklist.md`. If a skill and the code disagree, trust the code and say the skill is stale.

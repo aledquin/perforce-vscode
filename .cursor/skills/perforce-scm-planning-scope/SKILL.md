@@ -5,7 +5,7 @@ description: Separate current Perforce UI surfaces from later plan work. Use whe
 
 # Planning scope
 
-Use this skill before planning a new panel. The locked plan is `docs/perforce-scm-panel-plan.md`. Implemented behavior is the current code.
+Use this skill before planning a new panel. The locked version-one plan is `docs/perforce-scm-panel-plan.md`. The locked client-map follow-up is `docs/perforce-client-map-plan.md`. Implemented behavior is the current code.
 
 ## Current shipped surface
 
@@ -19,7 +19,7 @@ Discovery already reads the client View to decide mapped folders. That read path
 | --- | --- | --- |
 | Source Control changelist panel | Implemented | Version one |
 | Client View read during discovery | Implemented as matching only | Version one discovery |
-| Client View editor / workspace map panel | Not implemented | Full client editor is a v1 non-goal |
+| Client View editor / workspace map panel | Not implemented | Locked follow-up in `docs/perforce-client-map-plan.md` |
 | Client switcher menu | Not implemented | Separate later task |
 | Read-only depot browser | Not implemented | Immediate follow-up after v1 |
 | Dedicated depot sidebar tree | Not implemented | Separate later task |
