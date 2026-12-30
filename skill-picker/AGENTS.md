@@ -7,6 +7,7 @@ for coding agents editing the project. The served agent's prompt is
 ## Loop
 
 ```bash
+# From the repository root, `npm install` also installs this workspace.
 agent-sdk validate --dir .
 agent-sdk info --dir . --json
 agent-sdk run --dir . --message "..."

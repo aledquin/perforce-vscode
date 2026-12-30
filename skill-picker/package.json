@@ -5,6 +5,7 @@
   "description": "Recommends which agent or skill fits a task.",
   "scripts": {
     "check": "tsc --noEmit",
+    "build": "tsc --noEmit",
     "dev": "agent-sdk dev"
   },
   "dependencies": {

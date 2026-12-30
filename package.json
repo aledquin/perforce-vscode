@@ -6,6 +6,9 @@
   "publisher": "aledquin",
   "license": "UNLICENSED",
   "private": true,
+  "workspaces": [
+    "skill-picker"
+  ],
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -205,6 +208,7 @@
   "scripts": {
     "compile": "tsc -p tsconfig.json",
     "watch": "tsc -watch -p tsconfig.json",
+    "build": "npm run check --workspace=skill-picker",
     "test": "npm run compile && node --test out/test/*.test.js",
     "package": "npm run compile && npx --yes @vscode/vsce package --target linux-x64 --allow-missing-repository",
     "vscode:prepublish": "npm run compile"
