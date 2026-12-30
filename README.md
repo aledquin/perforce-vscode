@@ -19,4 +19,11 @@ The read-only depot browser and dedicated depot sidebar tree are later work.
 ```bash
 npm install
 npm test
+npm run package
+```
+
+Install the Linux VSIX on the remote host:
+
+```bash
+cursor --install-extension perforce-scm-0.1.0.vsix
 ```

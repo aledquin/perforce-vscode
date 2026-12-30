@@ -2,6 +2,7 @@ export interface ResolveP4PortInput {
   envPort?: string;
   p4SetOutput?: string;
   p4ConfigText?: string;
+  settingsPort?: string;
 }
 
 export async function resolveP4Port(input: ResolveP4PortInput): Promise<string | undefined> {
@@ -13,7 +14,12 @@ export async function resolveP4Port(input: ResolveP4PortInput): Promise<string |
   if (fromSet) {
     return fromSet;
   }
-  return readPortAssignment(input.p4ConfigText ?? "");
+  const fromConfig = readPortAssignment(input.p4ConfigText ?? "");
+  if (fromConfig) {
+    return fromConfig;
+  }
+  const fromSettings = input.settingsPort?.trim();
+  return fromSettings || undefined;
 }
 
 export function readPortAssignment(text: string): string | undefined {

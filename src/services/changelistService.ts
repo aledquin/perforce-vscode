@@ -38,6 +38,11 @@ export function stripFilesFromChangeSpec(spec: string): string {
   return kept.join("\n");
 }
 
+export function parseCreatedChangelistNumber(stdout: string): string | undefined {
+  const match = stdout.match(/Change\s+(\d+)\s+created/i);
+  return match?.[1];
+}
+
 export function replaceDescription(spec: string, description: string): string {
   const lines = spec.split(/\r?\n/);
   const kept: string[] = [];

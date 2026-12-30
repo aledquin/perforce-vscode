@@ -1,6 +1,8 @@
 import type { P4Runner } from "../p4/p4Cli";
 import { parseOpenedZtag, parsePendingChangesZtag, type OpenedFile } from "../p4/parseOpened";
+import { parseShelvedZtag } from "../p4/parseShelved";
 import { buildUntrackedArgs, parseUntrackedZtag } from "../p4/parseUntracked";
+import { parseZtagRecords } from "../p4/parseClients";
 import { providerClaimsPath, type ProviderAssignment } from "../discovery/assignProviders";
 import type { ChangelistSnapshot } from "../scm/providerRegistry";
 
@@ -64,18 +66,34 @@ export async function loadClientWorkspace(
     })),
   ];
 
-  for (const change of pending) {
+  const shelvedResult = await p4.run(
+    ["-ztag", "changes", "-s", "shelved", "-c", assignment.clientName],
+    { client: assignment.clientName },
+  );
+  const shelvedChanges = parsePendingChangesZtag(shelvedResult.stdout);
+  for (const change of shelvedChanges) {
+    if (!changelists.some((group) => group.id === change.id)) {
+      changelists.push({
+        id: change.id,
+        description: change.description,
+        files: [],
+      });
+    }
     const described = await p4.run(["-ztag", "describe", "-S", "-s", change.id], {
       client: assignment.clientName,
     });
-    const shelved = parseShelvedFiles(described.stdout).filter((file) =>
-      providerClaimsPath(assignment, file),
-    );
+    const shelved = [];
+    for (const file of parseShelvedZtag(described.stdout)) {
+      const clientPath = await clientPathForShelved(p4, assignment.clientName, file.path, file.depotFile);
+      if (clientPath && providerClaimsPath(assignment, clientPath)) {
+        shelved.push({ path: clientPath, action: "shelved" });
+      }
+    }
     if (shelved.length > 0) {
       changelists.push({
         id: `${change.id}-shelved`,
         description: "Shelved",
-        files: shelved.map((path) => ({ path, action: "shelved" })),
+        files: shelved,
       });
     }
   }
@@ -91,15 +109,18 @@ export async function loadClientWorkspace(
   return { changelists, opened, untracked };
 }
 
-function parseShelvedFiles(stdout: string): string[] {
-  const files: string[] = [];
-  for (const record of stdout.split(/\r?\n/)) {
-    const match = record.match(/^\.\.\. (?:depotFile|path)\d* (.*)$/);
-    if (match?.[1]) {
-      files.push(match[1]);
-    }
+async function clientPathForShelved(
+  p4: P4Runner,
+  client: string,
+  path: string,
+  depotFile: string,
+): Promise<string | undefined> {
+  if (!path.startsWith("//")) {
+    return path;
   }
-  return files;
+  const mapped = await p4.run(["-ztag", "where", depotFile || path], { client });
+  const record = parseZtagRecords(mapped.stdout)[0];
+  return record?.path?.[0] ?? record?.clientFile?.[0];
 }
 
 function toSnapshotFile(file: OpenedFile): { path: string; action: string } {

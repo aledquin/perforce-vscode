@@ -7,8 +7,9 @@ export type TicketResult =
 export async function ensureTicket(
   p4: P4Runner,
   promptPassword: () => Promise<string | undefined>,
+  cwd?: string,
 ): Promise<TicketResult> {
-  const status = await p4.run(["login", "-s"]);
+  const status = await p4.run(["login", "-s"], { cwd });
   if (status.code === 0) {
     return { ok: true };
   }
@@ -21,7 +22,7 @@ export async function ensureTicket(
     };
   }
 
-  const login = await p4.run(["login"], { stdin: `${password}\n` });
+  const login = await p4.run(["login"], { stdin: `${password}\n`, cwd });
   if (login.code !== 0) {
     return {
       ok: false,
@@ -29,7 +30,7 @@ export async function ensureTicket(
     };
   }
 
-  const confirmed = await p4.run(["login", "-s"]);
+  const confirmed = await p4.run(["login", "-s"], { cwd });
   if (confirmed.code !== 0) {
     return {
       ok: false,

@@ -37,11 +37,17 @@ class VscodeResourceGroup implements ResourceGroupHandle {
                 title: "Open",
                 arguments: [vscode.Uri.file(state.path)],
               }
-            : {
-                command: "perforce.openDiff",
-                title: "Open Changes",
-                arguments: [vscode.Uri.file(state.path)],
-              },
+            : action === "shelved"
+              ? {
+                  command: "perforce.openShelvedDiff",
+                  title: "Open Shelved Changes",
+                  arguments: [vscode.Uri.file(state.path)],
+                }
+              : {
+                  command: "perforce.openDiff",
+                  title: "Open Changes",
+                  arguments: [vscode.Uri.file(state.path)],
+                },
         decorations: {
           tooltip: unresolved ? `${action} unresolved` : action,
           strikeThrough: action === "delete",

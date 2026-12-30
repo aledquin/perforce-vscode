@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { isWriteCommand, WriteQueue } from "./writeQueue";
 
 export type P4Result = {
   stdout: string;
@@ -19,20 +20,35 @@ export type P4Runner = {
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 export class P4Cli implements P4Runner {
+  private readonly writes = new WriteQueue();
+  private readonly envOverlay: Record<string, string> = {};
+
   constructor(
     private readonly binary: string = "p4",
     private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS,
     private readonly log?: (line: string) => void,
   ) {}
 
+  setEnv(name: string, value: string): void {
+    this.envOverlay[name] = value;
+  }
+
   run(args: string[], options?: P4RunOptions): Promise<P4Result> {
+    const client = options?.client ?? "default";
+    if (isWriteCommand(args)) {
+      return this.writes.enqueue(client, () => this.spawnP4(args, options));
+    }
+    return this.spawnP4(args, options);
+  }
+
+  private spawnP4(args: string[], options?: P4RunOptions): Promise<P4Result> {
     const argv = options?.client ? ["-c", options.client, ...args] : args;
     this.log?.(formatP4Log(argv, { stdin: options?.stdin }));
 
     return new Promise((resolve, reject) => {
       const child = spawn(this.binary, argv, {
         cwd: options?.cwd,
-        env: process.env,
+        env: { ...process.env, ...this.envOverlay },
         stdio: ["pipe", "pipe", "pipe"],
       });
 

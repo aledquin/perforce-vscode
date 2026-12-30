@@ -34,6 +34,21 @@
           "default": "p4",
           "description": "Path to the p4 executable."
         },
+        "perforce.port": {
+          "type": "string",
+          "default": "",
+          "description": "Fallback P4PORT when environment, p4 set, and P4CONFIG do not provide one."
+        },
+        "perforce.user": {
+          "type": "string",
+          "default": "",
+          "description": "Fallback P4USER when p4 info does not return a user."
+        },
+        "perforce.client": {
+          "type": "string",
+          "default": "",
+          "description": "Fallback Perforce client when auto-discovery cannot match an Explorer folder."
+        },
         "perforce.autoRefresh": {
           "type": "boolean",
           "default": true
@@ -45,6 +60,12 @@
         "perforce.confirmSubmit": {
           "type": "boolean",
           "default": true
+        },
+        "perforce.autoOpenOnSave": {
+          "type": "string",
+          "enum": ["ask", "yes", "no"],
+          "default": "ask",
+          "description": "Whether to open a mapped file in Perforce on first save."
         },
         "perforce.autoOpenCreate": {
           "type": "boolean",
@@ -62,6 +83,7 @@
       { "command": "perforce.createChangelist", "title": "Perforce: Create Changelist" },
       { "command": "perforce.sync", "title": "Perforce: Sync Open Folders" },
       { "command": "perforce.openDiff", "title": "Perforce: Open Changes" },
+      { "command": "perforce.openShelvedDiff", "title": "Perforce: Open Shelved Changes" },
       { "command": "perforce.add", "title": "Perforce: Add" },
       { "command": "perforce.edit", "title": "Perforce: Open for Edit" },
       { "command": "perforce.delete", "title": "Perforce: Open for Delete" },
@@ -74,10 +96,12 @@
       { "command": "perforce.submit", "title": "Perforce: Submit" },
       { "command": "perforce.submitDefault", "title": "Perforce: Submit Default Changelist" },
       { "command": "perforce.editDescription", "title": "Perforce: Edit Description" },
+      { "command": "perforce.deleteChangelist", "title": "Perforce: Delete Empty Changelist" },
       { "command": "perforce.resolveYours", "title": "Perforce: Accept Yours" },
       { "command": "perforce.resolveTheirs", "title": "Perforce: Accept Theirs" },
       { "command": "perforce.resolveMerge", "title": "Perforce: Accept Merge" },
-      { "command": "perforce.diffRevision", "title": "Perforce: Diff Against Revision" }
+      { "command": "perforce.diffRevision", "title": "Perforce: Diff Against Revision" },
+      { "command": "perforce.resetAutoOpen", "title": "Perforce: Ask Again Before Auto-Open" }
     ],
     "menus": {
       "scm/title": [
@@ -86,32 +110,46 @@
         { "command": "perforce.refresh", "group": "navigation@3" }
       ],
       "scm/resourceState/context": [
-        { "command": "perforce.openDiff", "when": "scmProvider == perforce && scmResourceState != untracked", "group": "inline" },
+        { "command": "perforce.openDiff", "when": "scmProvider == perforce && scmResourceState != untracked && scmResourceState != shelved", "group": "inline" },
+        { "command": "perforce.openShelvedDiff", "when": "scmProvider == perforce && scmResourceState == shelved", "group": "inline" },
+        { "command": "perforce.move", "when": "scmProvider == perforce && scmResourceState != untracked && scmResourceState != shelved", "group": "inline@2" },
         { "command": "perforce.add", "when": "scmProvider == perforce && scmResourceState == untracked" },
-        { "command": "perforce.move", "when": "scmProvider == perforce && scmResourceState != untracked" },
-        { "command": "perforce.shelve", "when": "scmProvider == perforce && scmResourceState != untracked" },
-        { "command": "perforce.submit", "when": "scmProvider == perforce && scmResourceState != untracked && scmResourceState != unresolved" },
-        { "command": "perforce.revert", "when": "scmProvider == perforce && scmResourceState != untracked" },
+        { "command": "perforce.move", "when": "scmProvider == perforce && scmResourceState != untracked && scmResourceState != shelved" },
+        { "command": "perforce.shelve", "when": "scmProvider == perforce && scmResourceState != untracked && scmResourceState != shelved" },
+        { "command": "perforce.submit", "when": "scmProvider == perforce && scmResourceState != untracked && scmResourceState != unresolved && scmResourceState != shelved" },
+        { "command": "perforce.revert", "when": "scmProvider == perforce && scmResourceState != untracked && scmResourceState != shelved" },
         { "command": "perforce.resolveYours", "when": "scmProvider == perforce && scmResourceState == unresolved" },
         { "command": "perforce.resolveTheirs", "when": "scmProvider == perforce && scmResourceState == unresolved" },
         { "command": "perforce.resolveMerge", "when": "scmProvider == perforce && scmResourceState == unresolved" }
       ],
       "scm/resourceGroup/context": [
-        { "command": "perforce.submit", "when": "scmProvider == perforce" },
-        { "command": "perforce.shelve", "when": "scmProvider == perforce" },
-        { "command": "perforce.shelveAndRevert", "when": "scmProvider == perforce" },
+        { "command": "perforce.submit", "when": "scmProvider == perforce && scmResourceGroup != untracked && scmResourceGroup != default", "group": "inline@1" },
+        { "command": "perforce.shelve", "when": "scmProvider == perforce && scmResourceGroup != untracked", "group": "inline@2" },
+        { "command": "perforce.revert", "when": "scmProvider == perforce && scmResourceGroup != untracked", "group": "inline@3" },
+        { "command": "perforce.editDescription", "when": "scmProvider == perforce && scmResourceGroup != default && scmResourceGroup != untracked", "group": "inline@4" },
+        { "command": "perforce.createChangelist", "when": "scmProvider == perforce" },
+        { "command": "perforce.submit", "when": "scmProvider == perforce && scmResourceGroup != untracked && scmResourceGroup != default" },
+        { "command": "perforce.shelve", "when": "scmProvider == perforce && scmResourceGroup != untracked" },
+        { "command": "perforce.shelveAndRevert", "when": "scmProvider == perforce && scmResourceGroup != untracked" },
         { "command": "perforce.unshelve", "when": "scmProvider == perforce" },
         { "command": "perforce.deleteShelf", "when": "scmProvider == perforce" },
+        { "command": "perforce.revert", "when": "scmProvider == perforce && scmResourceGroup != untracked" },
+        { "command": "perforce.editDescription", "when": "scmProvider == perforce && scmResourceGroup != default && scmResourceGroup != untracked" },
+        { "command": "perforce.deleteChangelist", "when": "scmProvider == perforce && scmResourceGroup != default && scmResourceGroup != untracked" }
+      ],
+      "scm/resourceFolder/context": [
         { "command": "perforce.revert", "when": "scmProvider == perforce" },
-        { "command": "perforce.editDescription", "when": "scmProvider == perforce" }
+        { "command": "perforce.shelve", "when": "scmProvider == perforce" },
+        { "command": "perforce.move", "when": "scmProvider == perforce" }
       ],
       "explorer/context": [
         { "submenu": "perforce.explorer", "group": "perforce" }
       ],
       "perforce.explorer": [
         { "command": "perforce.add", "when": "resourcePath in perforce.untrackedFiles" },
-        { "command": "perforce.edit", "when": "resourcePath in perforce.openedFiles == false" },
-        { "command": "perforce.delete", "when": "resourcePath in perforce.openedFiles == false" },
+        { "command": "perforce.edit", "when": "resourcePath in perforce.untrackedFiles == false && resourcePath in perforce.openedFiles == false" },
+        { "command": "perforce.delete", "when": "resourcePath in perforce.untrackedFiles == false && resourcePath in perforce.openedFiles == false" },
+        { "command": "perforce.openDiff", "when": "resourcePath in perforce.openedFiles" },
         { "command": "perforce.move", "when": "resourcePath in perforce.openedFiles" },
         { "command": "perforce.shelve", "when": "resourcePath in perforce.openedFiles" },
         { "command": "perforce.submit", "when": "resourcePath in perforce.openedFiles && resourcePath in perforce.unresolvedFiles == false" },
@@ -119,6 +157,10 @@
         { "command": "perforce.resolveYours", "when": "resourcePath in perforce.unresolvedFiles" },
         { "command": "perforce.resolveTheirs", "when": "resourcePath in perforce.unresolvedFiles" },
         { "command": "perforce.resolveMerge", "when": "resourcePath in perforce.unresolvedFiles" }
+      ],
+      "editor/title": [
+        { "command": "perforce.edit", "when": "resourcePath in perforce.untrackedFiles == false && resourcePath in perforce.openedFiles == false", "group": "navigation" },
+        { "command": "perforce.openDiff", "when": "resourcePath in perforce.openedFiles", "group": "navigation" }
       ],
       "commandPalette": [
         { "command": "perforce.submitDefault", "when": "false" }
@@ -132,6 +174,7 @@
     "compile": "tsc -p tsconfig.json",
     "watch": "tsc -watch -p tsconfig.json",
     "test": "npm run compile && node --test out/test/*.test.js",
+    "package": "npm run compile && npx --yes @vscode/vsce package --target linux-x64 --allow-missing-repository",
     "vscode:prepublish": "npm run compile"
   },
   "devDependencies": {
