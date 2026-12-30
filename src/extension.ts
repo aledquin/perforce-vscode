@@ -13,6 +13,7 @@ import { resolveP4Port } from "./p4/resolveP4Port";
 import { needsRelogin, needsTrust } from "./p4/sessionErrors";
 import {
   canSubmitChangelist,
+  descriptionEditToSave,
   parseCreatedChangelistNumber,
   replaceDescription,
   stripFilesFromChangeSpec,
@@ -680,6 +681,10 @@ async function saveDescription(arg?: unknown): Promise<void> {
     showError("The changelist description is empty.");
     return;
   }
+  const savedDescription = await changelistDescription(handle.clientName, handle.changelistId);
+  if (!descriptionEditToSave(description, savedDescription)) {
+    return;
+  }
   const spec = await runP4(["change", "-o", handle.changelistId], { client: handle.clientName });
   const saved = await runP4(["change", "-i"], {
     client: handle.clientName,
@@ -717,13 +722,15 @@ async function submitNumbered(args: unknown[]): Promise<void> {
     return;
   }
   const handle = registry.providerForChangelist(session.assignment.clientName, target.changelist);
-  const typed = handle ? sourceControlInput(handle).trim() : "";
-  const description = typed || (await changelistDescription(target.client, target.changelist));
-  if (typed && typed !== (await changelistDescription(target.client, target.changelist))) {
+  const typed = handle ? sourceControlInput(handle) : "";
+  const savedDescription = await changelistDescription(target.client, target.changelist);
+  const description = typed.trim() || savedDescription;
+  const edit = descriptionEditToSave(typed, savedDescription);
+  if (edit) {
     const spec = await runP4(["change", "-o", target.changelist], { client: target.client });
     const saved = await runP4(["change", "-i"], {
       client: target.client,
-      stdin: replaceDescription(spec.stdout, typed),
+      stdin: replaceDescription(spec.stdout, edit),
     });
     if (saved.code !== 0) {
       showError(saved.stderr || saved.stdout);

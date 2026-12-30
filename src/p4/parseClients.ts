@@ -49,6 +49,9 @@ export function parseZtagRecords(stdout: string): ZtagRecord[] {
       continue;
     }
     if (!line.startsWith("... ")) {
+      if (current) {
+        appendContinuation(current, rawLine);
+      }
       continue;
     }
     const payload = line.slice(4);
@@ -71,6 +74,22 @@ export function parseZtagRecords(stdout: string): ZtagRecord[] {
     records.push(current);
   }
   return records;
+}
+
+function appendContinuation(record: ZtagRecord, rawLine: string): void {
+  const keys = Object.keys(record);
+  const lastKey = keys[keys.length - 1];
+  if (!lastKey) {
+    return;
+  }
+  const values = record[lastKey] ?? [];
+  const addition = rawLine.replace(/^\t/, "").trimEnd();
+  if (values.length === 0) {
+    values.push(addition);
+  } else {
+    values[values.length - 1] = `${values[values.length - 1]}\n${addition}`;
+  }
+  record[lastKey] = values;
 }
 
 function startsNewRecord(current: ZtagRecord, key: string): boolean {

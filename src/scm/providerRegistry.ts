@@ -152,12 +152,17 @@ export class ProviderRegistry {
       if (!pending.some((changelist) => changelist.id === changelistId)) {
         this.applyPendingChangelist(
           assignment,
-          { id: changelistId, description: changelistId === "default" ? "Default" : changelistId, files: [] },
+          {
+            id: changelistId,
+            description: shelf.description && shelf.description !== "Shelved" ? shelf.description : changelistId,
+            files: [],
+          },
           shelved,
         );
       }
     }
     if (untracked) {
+      this.moveUntrackedLast(clientName);
       this.applyUntracked(assignment, untracked);
     }
   }
@@ -243,6 +248,22 @@ export class ProviderRegistry {
     handle.inputVisible = false;
     handle.inputPlaceholder = "";
     handle.inputValue = "";
+  }
+
+  private moveUntrackedLast(clientName: string): void {
+    const key = providerKey(clientName, "untracked");
+    const registered = this.providers.get(key);
+    if (!registered) {
+      return;
+    }
+    const clientKeys = [...this.providers.entries()]
+      .filter(([, item]) => item.assignment.clientName === clientName)
+      .map(([providerKeyName]) => providerKeyName);
+    if (clientKeys[clientKeys.length - 1] === key) {
+      return;
+    }
+    registered.handle.dispose();
+    this.providers.delete(key);
   }
 
   private ensureProvider(assignment: ProviderAssignment, changelistId: string): SourceControlHandle {

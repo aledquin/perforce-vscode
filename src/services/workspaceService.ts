@@ -103,7 +103,7 @@ async function loadPending(
 ): Promise<{ id: string; description: string }[]> {
   try {
     const pendingResult = await p4.run(
-      ["-ztag", "changes", "-s", "pending", "-c", assignment.clientName],
+      ["-ztag", "changes", "-s", "pending", "-l", "-c", assignment.clientName],
       { client: assignment.clientName },
     );
     if (pendingResult.code !== 0) {
@@ -155,7 +155,7 @@ async function appendShelved(
 ): Promise<void> {
   try {
     const shelvedResult = await p4.run(
-      ["-ztag", "changes", "-s", "shelved", "-c", assignment.clientName],
+      ["-ztag", "changes", "-s", "shelved", "-l", "-c", assignment.clientName],
       { client: assignment.clientName },
     );
     if (shelvedResult.code !== 0) {
@@ -184,7 +184,7 @@ async function appendShelved(
       if (shelved.length > 0) {
         changelists.push({
           id: `${change.id}-shelved`,
-          description: "Shelved",
+          description: change.description,
           files: shelved,
         });
       }

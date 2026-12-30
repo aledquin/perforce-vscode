@@ -6,6 +6,7 @@ import {
   canSubmitChangelist,
   stripFilesFromChangeSpec,
   replaceDescription,
+  descriptionEditToSave,
 } from "../services/changelistService";
 import { buildSyncArgs } from "../services/syncService";
 import { resolveArgs } from "../services/resolveService";
@@ -42,6 +43,19 @@ describe("opened and pending parsers", () => {
       ].join("\n"),
     );
     assert.deepEqual(changes, [{ id: "1842", description: "Fix login" }]);
+  });
+
+  it("keeps every line of a pending changelist description", () => {
+    const changes = parsePendingChangesZtag(
+      [
+        "... change 1842",
+        "... desc Fix login",
+        "\tMore detail",
+        "... status pending",
+        "",
+      ].join("\n"),
+    );
+    assert.deepEqual(changes, [{ id: "1842", description: "Fix login\nMore detail" }]);
   });
 });
 
@@ -85,6 +99,12 @@ describe("submit and changelist specs", () => {
     const stripped = stripFilesFromChangeSpec(spec);
     assert.equal(stripped.includes("Files:"), false);
     assert.equal(stripped.includes("//depot/app.ts"), false);
+  });
+
+  it("does not rewrite a changelist description that the user left unchanged", () => {
+    assert.equal(descriptionEditToSave("Fix login\nMore detail", "Fix login\nMore detail"), undefined);
+    assert.equal(descriptionEditToSave("Fix login\nMore detail\n", "Fix login\nMore detail"), undefined);
+    assert.equal(descriptionEditToSave("Fix login and sessions", "Fix login\nMore detail"), "Fix login and sessions");
   });
 
   it("replaces only the Description field when saving a spec", () => {

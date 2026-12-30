@@ -105,7 +105,7 @@ describe("workspace shelves", () => {
       if (key.startsWith("-ztag status")) {
         return { code: 0, stdout: "", stderr: "" };
       }
-      if (key === "-ztag changes -s shelved -c ws") {
+      if (key.startsWith("-ztag changes -s shelved")) {
         return {
           code: 0,
           stdout: "... change 1842\n... desc Fix login\n... status pending\n",
