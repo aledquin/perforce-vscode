@@ -90,11 +90,15 @@ function decorationsFor(action: string): vscode.SourceControlResourceDecorations
 class VscodeSourceControl implements SourceControlHandle {
   readonly groups: ResourceGroupHandle[] = [];
   readonly sourceControl: vscode.SourceControl;
-  changelistId = "";
-  clientName = "";
 
   constructor(sourceControl: vscode.SourceControl) {
     this.sourceControl = sourceControl;
+    this.sourceControl.inputBox.placeholder = "Description (Ctrl+Enter to submit on default)";
+    this.sourceControl.acceptInputCommand = {
+      command: "perforce.submitDefault",
+      title: "Submit",
+      arguments: [this.sourceControl],
+    };
     this.sourceControl.quickDiffProvider = {
       provideOriginalResource: (uri) =>
         uri.scheme === "file"
@@ -113,37 +117,6 @@ class VscodeSourceControl implements SourceControlHandle {
 
   get rootUriPath(): string {
     return this.sourceControl.rootUri?.fsPath ?? "";
-  }
-
-  get inputVisible(): boolean {
-    return this.sourceControl.inputBox.visible;
-  }
-
-  set inputVisible(value: boolean) {
-    this.sourceControl.inputBox.visible = value;
-  }
-
-  get inputPlaceholder(): string {
-    return this.sourceControl.inputBox.placeholder;
-  }
-
-  set inputPlaceholder(value: string) {
-    this.sourceControl.inputBox.placeholder = value;
-    this.sourceControl.acceptInputCommand = value
-      ? {
-          command: this.changelistId === "default" ? "perforce.submitDefault" : "perforce.saveDescription",
-          title: this.changelistId === "default" ? "Submit" : "Save Description",
-          arguments: [this.sourceControl],
-        }
-      : undefined;
-  }
-
-  get inputValue(): string {
-    return this.sourceControl.inputBox.value;
-  }
-
-  set inputValue(value: string) {
-    this.sourceControl.inputBox.value = value;
   }
 
   createResourceGroup(id: string, label: string): ResourceGroupHandle {
@@ -177,9 +150,11 @@ export function createVscodeScmApi(): ScmApi {
 }
 
 export function sourceControlInput(handle: SourceControlHandle): string {
-  return handle.inputValue;
+  return handle instanceof VscodeSourceControl ? handle.sourceControl.inputBox.value : "";
 }
 
 export function clearSourceControlInput(handle: SourceControlHandle): void {
-  handle.inputValue = "";
+  if (handle instanceof VscodeSourceControl) {
+    handle.sourceControl.inputBox.value = "";
+  }
 }

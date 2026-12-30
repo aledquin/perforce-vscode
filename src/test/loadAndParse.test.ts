@@ -160,7 +160,7 @@ describe("workspace load", () => {
             stderr: "",
           };
         }
-        if (key === "-ztag where //depot/app.ts") {
+        if (key === "-ztag -x - where") {
           return {
             code: 0,
             stdout: "... depotFile //depot/app.ts\n... clientFile //workshop/app.ts\n... path /work/app.ts\n",

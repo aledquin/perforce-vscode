@@ -7,13 +7,13 @@ import { discoverClients } from "./discovery/discoverClients";
 import { HaveCache } from "./p4/haveCache";
 import { havePrintTargets, isMissingHave } from "./p4/havePrint";
 import { ensureTicket } from "./p4/login";
+import { fileCommand } from "./p4/p4Args";
 import { P4Cli, redactP4Text, type P4Result, type P4RunOptions } from "./p4/p4Cli";
 import { parseZtagRecords } from "./p4/parseClients";
 import { resolveP4Port } from "./p4/resolveP4Port";
 import { needsRelogin, needsTrust } from "./p4/sessionErrors";
 import {
   canSubmitChangelist,
-  descriptionEditToSave,
   parseCreatedChangelistNumber,
   replaceDescription,
   stripFilesFromChangeSpec,
@@ -23,6 +23,7 @@ import {
   moveFiles,
   openFiles,
   readFileState,
+  readFileStates,
   revertFiles,
 } from "./services/fileActions";
 import { resolveArgs, type ResolveChoice } from "./services/resolveService";
@@ -121,7 +122,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("perforce.deleteShelf", (...args: unknown[]) => deleteShelf(args)),
     vscode.commands.registerCommand("perforce.submit", (...args: unknown[]) => submitNumbered(args)),
     vscode.commands.registerCommand("perforce.submitDefault", (arg?: unknown) => submitDefault(arg)),
-    vscode.commands.registerCommand("perforce.saveDescription", (arg?: unknown) => saveDescription(arg)),
     vscode.commands.registerCommand("perforce.editDescription", (...args: unknown[]) =>
       editDescription(args),
     ),
@@ -163,6 +163,7 @@ export function deactivate(): void {
   sessions.clear();
   haveCache.clear();
   decorations?.replace([]);
+  p4?.dispose();
 }
 
 async function refresh(context: vscode.ExtensionContext): Promise<void> {
@@ -262,37 +263,49 @@ async function refreshNow(context: vscode.ExtensionContext): Promise<void> {
   }
 
   const nextSessions = new Map<string, Session>();
-  for (const assigned of assignment.ok ? assignment.assignments : []) {
-    await runP4(["-ztag", "info"], { client: assigned.clientName, cwd });
-    await runP4(["-ztag", "client", "-o", assigned.clientName], {
-      client: assigned.clientName,
-      cwd,
-    });
-    try {
-      const workspace = await loadClientWorkspace(p4, assigned, explorerFolders);
-      for (const warning of workspace.warnings) {
+  const assignedClients = assignment.ok ? assignment.assignments : [];
+  const loaded = await Promise.all(
+    assignedClients.map(async (assigned) => {
+      await Promise.all([
+        runP4(["-ztag", "info"], { client: assigned.clientName, cwd }),
+        runP4(["-ztag", "client", "-o", assigned.clientName], {
+          client: assigned.clientName,
+          cwd,
+        }),
+      ]);
+      try {
+        const workspace = await loadClientWorkspace(p4, assigned, explorerFolders);
+        return { assigned, workspace };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        output.appendLine(redactP4Text(message));
+        void vscode.window.showErrorMessage(redactP4Text(message));
+        return { assigned, workspace: undefined };
+      }
+    }),
+  );
+  for (const item of loaded) {
+    if (item.workspace) {
+      for (const warning of item.workspace.warnings) {
         output.appendLine(redactP4Text(warning));
       }
-      registry.applyChangelists(assigned.clientName, workspace.changelists);
-      nextSessions.set(assigned.clientName, {
-        assignment: assigned,
-        opened: workspace.opened.map((file) => ({
+      registry.applyChangelists(item.assigned.clientName, item.workspace.changelists);
+      nextSessions.set(item.assigned.clientName, {
+        assignment: item.assigned,
+        opened: item.workspace.opened.map((file) => ({
           path: file.clientFile,
           change: file.change,
           unresolved: file.unresolved,
           depotFile: file.depotFile,
         })),
-        untracked: workspace.untracked,
-        changelists: workspace.changelists,
+        untracked: item.workspace.untracked,
+        changelists: item.workspace.changelists,
       });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      output.appendLine(redactP4Text(message));
-      void vscode.window.showErrorMessage(redactP4Text(message));
-      const previous = sessions.get(assigned.clientName);
-      if (previous) {
-        nextSessions.set(assigned.clientName, previous);
-      }
+      continue;
+    }
+    const previous = sessions.get(item.assigned.clientName);
+    if (previous) {
+      nextSessions.set(item.assigned.clientName, previous);
     }
   }
   sessions.clear();
@@ -377,8 +390,13 @@ async function syncOpenFolders(arg?: unknown): Promise<void> {
         showError(`No open Explorer folder is mapped to ${session.assignment.clientName}.`);
         continue;
       }
-      const args = buildSyncArgs(roots.map((root) => `${root}/...`));
-      const result = await runP4(args, { client: session.assignment.clientName });
+      const syncPaths = roots.map((root) => `${root}/...`);
+      buildSyncArgs(syncPaths);
+      const invocation = fileCommand(["sync"], syncPaths);
+      const result = await runP4(invocation.args, {
+        client: session.assignment.clientName,
+        stdin: invocation.stdin,
+      });
       output.appendLine(redactP4Text(result.stdout || result.stderr));
       if (result.code !== 0) {
         showError(result.stderr || result.stdout);
@@ -480,8 +498,9 @@ async function openSelected(
     showError(action === "add" ? "Select an untracked file to add." : "Select a file to open in Perforce.");
     return;
   }
+  const states = await readFileStates(sessionP4(), session.assignment.clientName, files);
   for (const file of files) {
-    const state = await readFileState(sessionP4(), session.assignment.clientName, file);
+    const state = states.get(file) ?? "unknown";
     if (state === "unknown") {
       showError(`Could not read Perforce state for ${file}.`);
       return;
@@ -597,7 +616,8 @@ async function shelveSelected(args: unknown[], revertAfter: boolean): Promise<vo
       }
       changelist = created;
     }
-    const result = await runP4(buildShelveArgs(changelist, shelf.files), { client: target.client });
+    const invocation = fileCommand(buildShelveArgs(changelist, []), shelf.files);
+    const result = await runP4(invocation.args, { client: target.client, stdin: invocation.stdin });
     if (result.code !== 0) {
       showError(result.stderr || result.stdout);
       return;
@@ -651,10 +671,8 @@ async function deleteShelf(args: unknown[]): Promise<void> {
 }
 
 async function submitDefault(arg?: unknown): Promise<void> {
-  const handle = handleFromSourceControl(arg) ?? (firstSession()
-    ? registry.providerForChangelist(firstSession()!.assignment.clientName, "default")
-    : undefined);
-  const session = handle ? sessions.get(handle.clientName) : sessionFromSourceControl(arg) ?? firstSession();
+  const session = sessionFromSourceControl(arg) ?? firstSession();
+  const handle = session ? registry.providerForClient(session.assignment.clientName) : undefined;
   if (!session || !handle) {
     showError("No Perforce client is available to submit.");
     return;
@@ -670,33 +688,6 @@ async function submitDefault(arg?: unknown): Promise<void> {
   }
 }
 
-async function saveDescription(arg?: unknown): Promise<void> {
-  const handle = handleFromSourceControl(arg);
-  if (!handle || handle.changelistId === "default" || handle.changelistId === "untracked") {
-    showError("Select a numbered changelist to save its description.");
-    return;
-  }
-  const description = sourceControlInput(handle).trim();
-  if (!description) {
-    showError("The changelist description is empty.");
-    return;
-  }
-  const savedDescription = await changelistDescription(handle.clientName, handle.changelistId);
-  if (!descriptionEditToSave(description, savedDescription)) {
-    return;
-  }
-  const spec = await runP4(["change", "-o", handle.changelistId], { client: handle.clientName });
-  const saved = await runP4(["change", "-i"], {
-    client: handle.clientName,
-    stdin: replaceDescription(spec.stdout, description),
-  });
-  if (saved.code !== 0) {
-    showError(saved.stderr || saved.stdout);
-    return;
-  }
-  await refreshActive();
-}
-
 async function submitNumbered(args: unknown[]): Promise<void> {
   const target = changelistTarget(args);
   const session = target ? sessions.get(target.client) : undefined;
@@ -705,7 +696,7 @@ async function submitNumbered(args: unknown[]): Promise<void> {
     return;
   }
   if (target.changelist === "default") {
-    const handle = registry.providerForChangelist(session.assignment.clientName, "default");
+    const handle = registry.providerForClient(session.assignment.clientName);
     if (!handle) {
       showError("No Perforce client is available to submit.");
       return;
@@ -721,22 +712,7 @@ async function submitNumbered(args: unknown[]): Promise<void> {
     }
     return;
   }
-  const handle = registry.providerForChangelist(session.assignment.clientName, target.changelist);
-  const typed = handle ? sourceControlInput(handle) : "";
-  const savedDescription = await changelistDescription(target.client, target.changelist);
-  const description = typed.trim() || savedDescription;
-  const edit = descriptionEditToSave(typed, savedDescription);
-  if (edit) {
-    const spec = await runP4(["change", "-o", target.changelist], { client: target.client });
-    const saved = await runP4(["change", "-i"], {
-      client: target.client,
-      stdin: replaceDescription(spec.stdout, edit),
-    });
-    if (saved.code !== 0) {
-      showError(saved.stderr || saved.stdout);
-      return;
-    }
-  }
+  const description = await changelistDescription(target.client, target.changelist);
   await submitChangelist(
     session,
     target.changelist,
@@ -829,7 +805,11 @@ async function resolveSelected(choice: ResolveChoice, args: unknown[]): Promise<
     showError("Select unresolved files to resolve.");
     return;
   }
-  const result = await runP4(resolveArgs(choice, files), { client: session.assignment.clientName });
+  const invocation = fileCommand(resolveArgs(choice, []), files);
+  const result = await runP4(invocation.args, {
+    client: session.assignment.clientName,
+    stdin: invocation.stdin,
+  });
   if (result.code !== 0) {
     showError(result.stderr || result.stdout);
   }
@@ -910,27 +890,35 @@ async function maybeAutoOpenCreated(files: readonly vscode.Uri[]): Promise<void>
   if (vscode.workspace.getConfiguration("perforce").get("autoOpenCreate") !== true) {
     return;
   }
-  for (const file of files) {
-    const session = sessionForFile(file.fsPath);
-    if (!session) {
-      continue;
-    }
-    await openFiles(sessionP4(), session.assignment.clientName, "add", [file.fsPath], "default");
-  }
-  await refreshActive();
+  await openCreatedOrDeleted(files, "add");
 }
 
 async function maybeAutoOpenDeleted(files: readonly vscode.Uri[]): Promise<void> {
   if (vscode.workspace.getConfiguration("perforce").get("autoOpenDelete") !== true) {
     return;
   }
+  await openCreatedOrDeleted(files, "delete");
+}
+
+async function openCreatedOrDeleted(
+  files: readonly vscode.Uri[],
+  action: "add" | "delete",
+): Promise<void> {
+  const byClient = new Map<string, string[]>();
   for (const file of files) {
     const session = sessionForFile(file.fsPath);
     if (!session) {
       continue;
     }
-    await openFiles(sessionP4(), session.assignment.clientName, "delete", [file.fsPath], "default");
+    const list = byClient.get(session.assignment.clientName) ?? [];
+    list.push(file.fsPath);
+    byClient.set(session.assignment.clientName, list);
   }
+  await Promise.all(
+    [...byClient.entries()].map(([client, paths]) =>
+      openFiles(sessionP4(), client, action, paths, "default"),
+    ),
+  );
   await refreshActive();
 }
 
@@ -1101,10 +1089,6 @@ function sessionForFile(filePath: string | undefined): Session | undefined {
 }
 
 function sessionFromSourceControl(arg: unknown): Session | undefined {
-  const handle = handleFromSourceControl(arg);
-  if (handle) {
-    return sessions.get(handle.clientName);
-  }
   if (!arg || typeof arg !== "object") {
     return undefined;
   }
@@ -1115,25 +1099,6 @@ function sessionFromSourceControl(arg: unknown): Session | undefined {
   for (const session of sessions.values()) {
     if (session.assignment.rootUriPath === root) {
       return session;
-    }
-  }
-  return undefined;
-}
-
-function handleFromSourceControl(arg: unknown): ReturnType<ProviderRegistry["providerForChangelist"]> {
-  if (!arg || typeof arg !== "object") {
-    return undefined;
-  }
-  const root = (arg as { rootUri?: { fsPath?: string } }).rootUri?.fsPath;
-  const label = (arg as { label?: string }).label;
-  if (!root || !label) {
-    return undefined;
-  }
-  for (const session of sessions.values()) {
-    for (const handle of registry.providersForClient(session.assignment.clientName)) {
-      if (handle.rootUriPath === root && handle.label === label) {
-        return handle;
-      }
     }
   }
   return undefined;
@@ -1174,8 +1139,8 @@ function sessionForGroup(arg: unknown): Session | undefined {
   }
   const groupId = String((arg as { id: string }).id);
   for (const session of sessions.values()) {
-    const handles = registry.providersForClient(session.assignment.clientName);
-    if (handles.some((handle) => handle.groups.some((group) => group.id === groupId))) {
+    const handle = registry.providerForClient(session.assignment.clientName);
+    if (handle?.groups.some((group) => group.id === groupId)) {
       return session;
     }
   }
@@ -1184,14 +1149,12 @@ function sessionForGroup(arg: unknown): Session | undefined {
 
 function sessionForShelved(changelist: string, query: string): Session | undefined {
   for (const session of sessions.values()) {
-    const handles = registry.providersForClient(session.assignment.clientName);
+    const handle = registry.providerForClient(session.assignment.clientName);
     if (
-      handles.some((handle) =>
-        handle.groups.some(
-          (group) =>
-            group.id === `${changelist}-shelved` &&
-            group.resourceStates.some((state) => state.path === query || query.startsWith("//")),
-        ),
+      handle?.groups.some(
+        (group) =>
+          group.id === `${changelist}-shelved` &&
+          group.resourceStates.some((state) => state.path === query || query.startsWith("//")),
       )
     ) {
       return session;
@@ -1202,9 +1165,8 @@ function sessionForShelved(changelist: string, query: string): Session | undefin
 
 function shelvedChangelistFor(session: Session, filePath: string): string {
   const group = registry
-    .providersForClient(session.assignment.clientName)
-    .flatMap((handle) => handle.groups)
-    .find(
+    .providerForClient(session.assignment.clientName)
+    ?.groups.find(
       (item) => item.id.endsWith("-shelved") && item.resourceStates.some((state) => state.path === filePath),
     );
   return group?.id.replace(/-shelved$/, "") ?? "default";
