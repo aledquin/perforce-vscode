@@ -2,17 +2,17 @@
 
 Cursor / VS Code extension that shows Perforce work in the Source Control view.
 
-This repository currently contains **milestone 1** only: one Source Control provider per Perforce client.
+The extension runs on the remote Linux host next to the `p4` CLI. Install it there, not on a local Windows machine.
 
-## Milestone 1
+## Version one
 
-- Runs as a workspace extension on the remote Linux host, next to the `p4` CLI.
-- Creates one `SourceControl` provider per matched Perforce client.
-- Sibling folders under one Explorer root get separate providers when they map to different clients.
-- Each provider claims only its own mapped folder. Files outside every mapping stay unclaimed.
-- Overlapping client mappings on the same path are unsupported. The extension detects that case and refuses to guess.
+- Resolve `P4PORT`, then ticket login, then client discovery.
+- One Source Control provider per Perforce client.
+- Default and numbered pending changelists, plus folder-scoped Untracked.
+- Open, revert, move, shelve, resolve, path-scoped sync, and submit.
+- Explorer Perforce submenu filtered by file state.
 
-The changelist happy path (open, submit, shelve, sync, untracked, depot browser) is not in this milestone.
+The read-only depot browser and dedicated depot sidebar tree are later work.
 
 ## Develop
 
@@ -20,5 +20,3 @@ The changelist happy path (open, submit, shelve, sync, untracked, depot browser)
 npm install
 npm test
 ```
-
-Load the folder as an extension development host on Linux with `p4` on `PATH`.

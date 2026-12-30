@@ -106,9 +106,7 @@ export class ProviderRegistry {
     for (const changelist of changelists) {
       const group = registered.handle.createResourceGroup(
         changelist.id,
-        changelist.id === "default"
-          ? "Default"
-          : `${changelist.id}  ${changelist.description}`.trim(),
+        labelForGroup(changelist),
       );
       group.resourceStates = changelist.files
         .filter((file) => providerClaimsPath(registered.assignment, file.path))
@@ -138,4 +136,18 @@ export class ProviderRegistry {
 
 export function labelForAssignment(assignment: ProviderAssignment): string {
   return `Perforce: ${assignment.clientName}`;
+}
+
+function labelForGroup(changelist: ChangelistSnapshot): string {
+  const count = changelist.files.length;
+  if (changelist.id === "default") {
+    return `Default  ${count}`;
+  }
+  if (changelist.id === "untracked") {
+    return `Untracked  ${count}`;
+  }
+  if (changelist.id.endsWith("-shelved")) {
+    return `${changelist.id.replace(/-shelved$/, "")}  Shelved  ${count}`;
+  }
+  return `${changelist.id}  ${changelist.description}  ${count}`.trim();
 }

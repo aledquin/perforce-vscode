@@ -88,6 +88,11 @@ async function enrichClient(
         `... Root ${record.Root?.[0] ?? client.roots[0] ?? ""}`,
         `... Host ${record.Host?.[0] ?? client.host ?? ""}`,
         ...(record.AltRoots ?? []).map((value) => `... AltRoots ${value}`),
+        ...(record.View ?? []).map((value) => `... View ${value}`),
+        ...Object.keys(record)
+          .filter((key) => /^View\d+$/.test(key))
+          .sort()
+          .map((key) => `... ${key} ${record[key][0]}`),
       ].join("\n"),
     );
     return parsed[0] ?? client;

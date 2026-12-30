@@ -1,8 +1,8 @@
 {
   "name": "perforce-scm",
   "displayName": "Perforce Source Control",
-  "description": "Perforce source control for Cursor and VS Code. First milestone: one Source Control provider per Perforce client.",
-  "version": "0.0.1",
+  "description": "Perforce source control for Cursor and VS Code.",
+  "version": "0.1.0",
   "publisher": "aledquin",
   "license": "UNLICENSED",
   "private": true,
@@ -26,11 +26,106 @@
     "virtualWorkspaces": false
   },
   "contributes": {
-    "commands": [
-      {
-        "command": "perforce.refresh",
-        "title": "Perforce: Refresh"
+    "configuration": {
+      "title": "Perforce",
+      "properties": {
+        "perforce.path": {
+          "type": "string",
+          "default": "p4",
+          "description": "Path to the p4 executable."
+        },
+        "perforce.autoRefresh": {
+          "type": "boolean",
+          "default": true
+        },
+        "perforce.confirmRevert": {
+          "type": "boolean",
+          "default": true
+        },
+        "perforce.confirmSubmit": {
+          "type": "boolean",
+          "default": true
+        },
+        "perforce.autoOpenCreate": {
+          "type": "boolean",
+          "default": false
+        },
+        "perforce.autoOpenDelete": {
+          "type": "boolean",
+          "default": false
+        }
       }
+    },
+    "commands": [
+      { "command": "perforce.refresh", "title": "Perforce: Refresh" },
+      { "command": "perforce.login", "title": "Perforce: Login" },
+      { "command": "perforce.createChangelist", "title": "Perforce: Create Changelist" },
+      { "command": "perforce.sync", "title": "Perforce: Sync Open Folders" },
+      { "command": "perforce.openDiff", "title": "Perforce: Open Changes" },
+      { "command": "perforce.add", "title": "Perforce: Add" },
+      { "command": "perforce.edit", "title": "Perforce: Open for Edit" },
+      { "command": "perforce.delete", "title": "Perforce: Open for Delete" },
+      { "command": "perforce.revert", "title": "Perforce: Revert" },
+      { "command": "perforce.move", "title": "Perforce: Move to Changelist..." },
+      { "command": "perforce.shelve", "title": "Perforce: Shelve" },
+      { "command": "perforce.shelveAndRevert", "title": "Perforce: Shelve and Revert" },
+      { "command": "perforce.unshelve", "title": "Perforce: Unshelve" },
+      { "command": "perforce.deleteShelf", "title": "Perforce: Delete Shelf" },
+      { "command": "perforce.submit", "title": "Perforce: Submit" },
+      { "command": "perforce.submitDefault", "title": "Perforce: Submit Default Changelist" },
+      { "command": "perforce.editDescription", "title": "Perforce: Edit Description" },
+      { "command": "perforce.resolveYours", "title": "Perforce: Accept Yours" },
+      { "command": "perforce.resolveTheirs", "title": "Perforce: Accept Theirs" },
+      { "command": "perforce.resolveMerge", "title": "Perforce: Accept Merge" },
+      { "command": "perforce.diffRevision", "title": "Perforce: Diff Against Revision" }
+    ],
+    "menus": {
+      "scm/title": [
+        { "command": "perforce.createChangelist", "group": "navigation@1" },
+        { "command": "perforce.sync", "group": "navigation@2" },
+        { "command": "perforce.refresh", "group": "navigation@3" }
+      ],
+      "scm/resourceState/context": [
+        { "command": "perforce.openDiff", "when": "scmProvider == perforce && scmResourceState != untracked", "group": "inline" },
+        { "command": "perforce.add", "when": "scmProvider == perforce && scmResourceState == untracked" },
+        { "command": "perforce.move", "when": "scmProvider == perforce && scmResourceState != untracked" },
+        { "command": "perforce.shelve", "when": "scmProvider == perforce && scmResourceState != untracked" },
+        { "command": "perforce.submit", "when": "scmProvider == perforce && scmResourceState != untracked && scmResourceState != unresolved" },
+        { "command": "perforce.revert", "when": "scmProvider == perforce && scmResourceState != untracked" },
+        { "command": "perforce.resolveYours", "when": "scmProvider == perforce && scmResourceState == unresolved" },
+        { "command": "perforce.resolveTheirs", "when": "scmProvider == perforce && scmResourceState == unresolved" },
+        { "command": "perforce.resolveMerge", "when": "scmProvider == perforce && scmResourceState == unresolved" }
+      ],
+      "scm/resourceGroup/context": [
+        { "command": "perforce.submit", "when": "scmProvider == perforce" },
+        { "command": "perforce.shelve", "when": "scmProvider == perforce" },
+        { "command": "perforce.shelveAndRevert", "when": "scmProvider == perforce" },
+        { "command": "perforce.unshelve", "when": "scmProvider == perforce" },
+        { "command": "perforce.deleteShelf", "when": "scmProvider == perforce" },
+        { "command": "perforce.revert", "when": "scmProvider == perforce" },
+        { "command": "perforce.editDescription", "when": "scmProvider == perforce" }
+      ],
+      "explorer/context": [
+        { "submenu": "perforce.explorer", "group": "perforce" }
+      ],
+      "perforce.explorer": [
+        { "command": "perforce.add", "when": "resourcePath in perforce.untrackedFiles" },
+        { "command": "perforce.edit", "when": "resourcePath in perforce.openedFiles == false" },
+        { "command": "perforce.delete", "when": "resourcePath in perforce.openedFiles == false" },
+        { "command": "perforce.move", "when": "resourcePath in perforce.openedFiles" },
+        { "command": "perforce.shelve", "when": "resourcePath in perforce.openedFiles" },
+        { "command": "perforce.submit", "when": "resourcePath in perforce.openedFiles && resourcePath in perforce.unresolvedFiles == false" },
+        { "command": "perforce.revert", "when": "resourcePath in perforce.openedFiles" },
+        { "command": "perforce.resolveYours", "when": "resourcePath in perforce.unresolvedFiles" },
+        { "command": "perforce.resolveTheirs", "when": "resourcePath in perforce.unresolvedFiles" },
+        { "command": "perforce.resolveMerge", "when": "resourcePath in perforce.unresolvedFiles" }
+      ],
+      "commandPalette": [
+        { "command": "perforce.submitDefault", "when": "false" }
+      ]
+    },
+    "submenus": [
+      { "id": "perforce.explorer", "label": "Perforce" }
     ]
   },
   "scripts": {
