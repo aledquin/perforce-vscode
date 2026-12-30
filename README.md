@@ -15,7 +15,7 @@ The extension runs on the remote Linux host next to the `p4` CLI. Install it the
 - Hung metadata commands time out after 15 seconds. `p4 status` and `p4 sync` get a longer idle timeout, and a maxresults failure is retried on the folder's immediate children.
 - Every `p4` command is written to the Perforce Output channel. Passwords and tickets stay out of that log.
 
-The read-only depot browser and dedicated depot sidebar tree are later work.
+The living task list is `docs/perforce-scm-checklist.md`. The read-only depot browser and dedicated depot sidebar tree are later work.
 
 ## Develop
 
