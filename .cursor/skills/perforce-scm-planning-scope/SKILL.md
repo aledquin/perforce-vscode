@@ -21,8 +21,8 @@ Discovery already reads the client View to decide mapped folders. That path is d
 | Client View read during discovery | Implemented as matching only | Version one discovery |
 | Client View editor / workspace map panel | First ship implemented as a sidebar tree | Locked follow-up in `docs/perforce-client-map-plan.md` |
 | Client switcher menu | Not implemented | Separate later task |
-| Read-only depot browser | Not implemented | Immediate follow-up after v1 |
-| Dedicated depot sidebar tree | Not implemented | Separate later task |
+| Read-only depot browser | Not implemented | Immediate follow-up after v1 (mapped-path inspect, have revision, recent submitted changelists) |
+| Dedicated depot sidebar tree | Implemented as `perforce.depotBrowser` | Separate from the read-only follow-up; lazy depot tree with sync, map add/remove, and file history |
 
 A request that says "workspace view", "client map", or "client switcher" can mean more than one of those rows. Name the surface before planning.
 

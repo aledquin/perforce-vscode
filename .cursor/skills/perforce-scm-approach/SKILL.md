@@ -43,6 +43,8 @@ Hung metadata commands time out after 15 seconds. Long commands such as `status`
 
 Every command is written to the Perforce Output channel as `> p4 ...`. Stdin is not logged, so a login password does not appear. Failed stderr is redacted for password, ticket, and 32-character hex tokens.
 
+The Depot Browser sidebar (`perforce.depotBrowser`) is a separate explorer-style tree of the server depot. Roots come from `p4 -ztag depots`. Expanding a folder runs `p4 -ztag dirs <path>/*` and `p4 -ztag files <path>/*` for that level only. Sync uses explicit depot paths through `buildSyncArgs` / `sync`. Add to map and remove from map reuse Client Map `saveClientView`. File history runs `p4 -ztag filelog` on file nodes only.
+
 ## Out of scope unless the plan changes
 
-Depot browser, depot sidebar, streams, SSO, client switcher, Explorer Client Map menus, and publishing to Open VSX.
+Streams, SSO, client switcher, Explorer Client Map menus, merge/integrate/copy/branch from the depot tree, and publishing to Open VSX.

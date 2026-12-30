@@ -96,6 +96,11 @@
           "id": "perforceClientMap",
           "title": "Client Map",
           "icon": "./resources/icons/client-map.svg"
+        },
+        {
+          "id": "perforceDepotBrowser",
+          "title": "Depot",
+          "icon": "./resources/icons/client-map.svg"
         }
       ]
     },
@@ -105,6 +110,12 @@
           "id": "perforce.clientMap",
           "name": "Client Map"
         }
+      ],
+      "perforceDepotBrowser": [
+        {
+          "id": "perforce.depotBrowser",
+          "name": "Depot"
+        }
       ]
     },
     "commands": [
@@ -113,6 +124,10 @@
       { "command": "perforce.clientMap.addDirectory", "title": "Add Directory", "category": "Perforce", "icon": "$(new-folder)" },
       { "command": "perforce.clientMap.addFile", "title": "Add File", "category": "Perforce", "icon": "$(new-file)" },
       { "command": "perforce.clientMap.remove", "title": "Remove Mapping", "category": "Perforce", "icon": "$(remove)" },
+      { "command": "perforce.depotBrowser.sync", "title": "Sync", "category": "Perforce", "icon": "$(sync)" },
+      { "command": "perforce.depotBrowser.addToMap", "title": "Add to map view", "category": "Perforce", "icon": "$(add)" },
+      { "command": "perforce.depotBrowser.removeFromMap", "title": "Remove from map view", "category": "Perforce", "icon": "$(remove)" },
+      { "command": "perforce.depotBrowser.fileHistory", "title": "File history", "category": "Perforce", "icon": "$(history)" },
       { "command": "perforce.showOutput", "title": "Show Output", "category": "Perforce" },
       { "command": "perforce.login", "title": "Login", "category": "Perforce" },
       {
@@ -228,6 +243,22 @@
           "command": "perforce.clientMap.remove",
           "when": "view == perforce.clientMap && viewItem == perforce.clientMap.view",
           "group": "inline"
+        },
+        {
+          "command": "perforce.depotBrowser.sync",
+          "when": "view == perforce.depotBrowser && (viewItem == perforce.depotBrowser.depot || viewItem == perforce.depotBrowser.directory || viewItem == perforce.depotBrowser.file)"
+        },
+        {
+          "command": "perforce.depotBrowser.addToMap",
+          "when": "view == perforce.depotBrowser && (viewItem == perforce.depotBrowser.depot || viewItem == perforce.depotBrowser.directory || viewItem == perforce.depotBrowser.file)"
+        },
+        {
+          "command": "perforce.depotBrowser.removeFromMap",
+          "when": "view == perforce.depotBrowser && (viewItem == perforce.depotBrowser.depot || viewItem == perforce.depotBrowser.directory || viewItem == perforce.depotBrowser.file)"
+        },
+        {
+          "command": "perforce.depotBrowser.fileHistory",
+          "when": "view == perforce.depotBrowser && viewItem == perforce.depotBrowser.file"
         }
       ],
       "commandPalette": [

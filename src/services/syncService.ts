@@ -30,6 +30,15 @@ export async function syncMappedRoots(
   );
 }
 
+export async function sync(
+  p4: P4Runner,
+  client: string,
+  paths: string[],
+  listDir: ListDir = readDirEntries,
+): Promise<P4Result> {
+  return syncPaths(p4, client, paths, listDir);
+}
+
 async function syncPaths(
   p4: P4Runner,
   client: string,
