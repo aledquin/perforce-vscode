@@ -40,7 +40,7 @@ export function parsePendingChangesZtag(stdout: string): PendingChange[] {
         return undefined;
       }
       const desc = first(record, "desc") ?? first(record, "Description") ?? "";
-      return { id, description: desc.split(/\r?\n/)[0] ?? "" };
+      return { id, description: desc };
     })
     .filter((change): change is PendingChange => change !== undefined);
 }
