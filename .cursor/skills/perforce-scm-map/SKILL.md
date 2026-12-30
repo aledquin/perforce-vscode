@@ -91,9 +91,19 @@ Repo root is the checkout root. Runtime entry is `src/extension.ts`, compiled to
 | `src/clientMap/saveClientView.ts` | Overlap check and `p4 client -i` |
 | `src/clientMap/chooseClient.ts` | Claiming client, otherwise ask |
 
+### Depot Browser
+
+| File | Owns |
+| --- | --- |
+| `src/depotBrowser/parseDepot.ts` | Parse `-ztag depots`, `dirs`, `files`, `filelog` |
+| `src/depotBrowser/treeModel.ts` | Depot, directory, and file node descriptors |
+| `src/depotBrowser/loadDepot.ts` | Lazy `loadDepotRoots` / `loadDepotChildren` |
+| `src/depotBrowser/depotActions.ts` | Sync, add/remove map, file history helpers |
+| `src/depotBrowser/depotBrowserTree.ts` | Sidebar `TreeDataProvider` wrapper |
+
 ### Commands in `src/extension.ts`
 
-Refresh and login live in `refreshNow`. File actions: `openSelected`, `revertSelected`, `moveSelected`. Shelves: `shelveSelected`, `unshelve`, `deleteShelf`. Submit: `submitDefault`, `submitNumbered`. Description: `editDescription` opens a text editor; `saveDescription` writes the spec. Also sync, resolve, open diff, auto-open on save/create/delete. Client Map: refresh, add directory, add file, remove mapping.
+Refresh and login live in `refreshNow`. File actions: `openSelected`, `revertSelected`, `moveSelected`. Shelves: `shelveSelected`, `unshelve`, `deleteShelf`. Submit: `submitDefault`, `submitNumbered`. Description: `editDescription` opens a text editor; `saveDescription` writes the spec. Also sync, resolve, open diff, auto-open on save/create/delete. Client Map: refresh, add directory, add file, remove mapping. Depot Browser: sync, add to map, remove from map, file history.
 
 ## Tests
 

@@ -2,7 +2,7 @@
 
 Living task list for decided work. The locked product plan stays in `docs/perforce-scm-panel-plan.md`. The locked client-map follow-up stays in `docs/perforce-client-map-plan.md`. This file records what was decided, what landed, and what is still open.
 
-**Checked against:** `cursor/client-map-impl-f368` after Client Map first-ship implementation  
+**Checked against:** `cursor/depot-browser-f368` after Depot Browser implementation  
 **Updated:** 2026-12-30
 
 Status values: `done`, `partial`, `open`, `deferred`, `requested`.
@@ -76,9 +76,9 @@ When code and this checklist disagree, trust the code and update this file.
 
 ## Follow-ups and later work
 
-- [ ] Immediate follow-up after v1: read-only depot browser with mapped paths, have revision, recent submitted changelists, and read-only file revisions. Decision 11.
+- [ ] Immediate follow-up after v1: read-only depot browser with mapped paths, have revision, recent submitted changelists, and read-only file revisions. Decision 11. This is not the dedicated sidebar tree.
 - [ ] Later: client switcher menu at the top of the Perforce Source Control panel. v1 keeps one provider per client.
-- [ ] Later: dedicated Perforce sidebar depot tree, separate from the read-only depot browser.
+- [x] Dedicated Perforce sidebar depot tree (`perforce.depotBrowser`): lazy `depots`/`dirs`/`files`, Sync, Add to map view, Remove from map view, file history on files. Live Cursor checks stay open.
 - [ ] Publish to Open VSX when the extension is stable enough for others. Decision 19.
 - [ ] Locked follow-up: Client Map panel to add or remove files or tree directories from the current client's View. Plan is locked in `docs/perforce-client-map-plan.md`. First-ship code is in this branch. Live Cursor checks stay open.
 - [ ] Later: Explorer Add to Client Map and Remove from Client Map. Decision 12 of the client-map plan. First ship uses tree actions only.
@@ -113,3 +113,5 @@ Locked in `docs/perforce-client-map-plan.md`. Rechecked against this branch: the
 - [ ] Confirm Client Map remove of a subdirectory, and that the folder leaves Source Control.
 - [ ] Confirm a refused Client Map overlap.
 - [ ] Confirm the Client Map tree in Cursor.
+- [ ] Confirm the Depot sidebar tree is collapsed, expands one level, and is not the Client Map view.
+- [ ] Confirm depot/directory/file Sync, Add to map view, and Remove from map view, and File history on files only.

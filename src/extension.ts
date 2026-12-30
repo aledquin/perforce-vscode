@@ -10,6 +10,14 @@ import {
 import { realFsPath, workspaceVisiblePaths, type WorkspaceFolderAlias } from "./discovery/realPath";
 import { clientMappingFromTaggedSpec, discoverClients } from "./discovery/discoverClients";
 import { ClientMapTreeProvider } from "./clientMap/clientMapTree";
+import { DepotBrowserTreeProvider } from "./depotBrowser/depotBrowserTree";
+import {
+  addDepotPathToMap,
+  loadFileHistory,
+  removeDepotPathFromMap,
+  syncDepotNode,
+} from "./depotBrowser/depotActions";
+import type { DepotNode } from "./depotBrowser/treeModel";
 import { clientChoiceForAdd } from "./clientMap/chooseClient";
 import { resolveDepotPath } from "./clientMap/depotPath";
 import { saveClientView } from "./clientMap/saveClientView";
@@ -84,6 +92,7 @@ let retryingLogin = false;
 let refreshLoop: CoalescedRefresh | undefined;
 let decorations: PerforceFileDecorations;
 let clientMapTree: ClientMapTreeProvider;
+let depotBrowserTree: DepotBrowserTreeProvider;
 let mapClients: ClientMapping[] = [];
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
@@ -93,6 +102,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   registry = new ProviderRegistry(createVscodeScmApi());
   decorations = new PerforceFileDecorations();
   clientMapTree = new ClientMapTreeProvider();
+  depotBrowserTree = new DepotBrowserTreeProvider();
   const settings = vscode.workspace.getConfiguration("perforce");
   p4 = new P4Cli(
     configPath(),
@@ -173,6 +183,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("perforce.diffRevision", () => diffRevision()),
     vscode.commands.registerCommand("perforce.resetAutoOpen", () => resetAutoOpen(context)),
     vscode.window.registerTreeDataProvider("perforce.clientMap", clientMapTree),
+    vscode.window.registerTreeDataProvider("perforce.depotBrowser", depotBrowserTree),
+    vscode.commands.registerCommand("perforce.depotBrowser.sync", (node?: DepotNode) =>
+      syncDepotBrowserNode(node),
+    ),
+    vscode.commands.registerCommand("perforce.depotBrowser.addToMap", (node?: DepotNode) =>
+      addDepotBrowserToMap(context, node),
+    ),
+    vscode.commands.registerCommand("perforce.depotBrowser.removeFromMap", (node?: DepotNode) =>
+      removeDepotBrowserFromMap(context, node),
+    ),
+    vscode.commands.registerCommand("perforce.depotBrowser.fileHistory", (node?: DepotNode) =>
+      showDepotBrowserFileHistory(node),
+    ),
     vscode.commands.registerCommand("perforce.clientMap.refresh", () => refresh(context)),
     vscode.commands.registerCommand("perforce.clientMap.addDirectory", () =>
       addClientMapPath(context, true),
@@ -235,6 +258,7 @@ async function refreshNow(context: vscode.ExtensionContext): Promise<void> {
     registry.sync({ ok: true, assignments: [] });
     mapClients = [];
     clientMapTree.replace([], []);
+    depotBrowserTree.setRunner(undefined);
     setStatus("Perforce: no folders");
     return;
   }
@@ -364,6 +388,7 @@ async function refreshNow(context: vscode.ExtensionContext): Promise<void> {
   }
   decorations.replace(decorationEntries());
   clientMapTree.replace(mapClients, assignedClients);
+  depotBrowserTree.setRunner(sessionP4());
 
   await updateFileContexts();
   const names = [...sessions.keys()].join(", ");
@@ -1345,6 +1370,7 @@ function failEmpty(message: string): void {
   sessions.clear();
   mapClients = [];
   clientMapTree?.replace([], []);
+  depotBrowserTree?.setRunner(undefined);
   decorations.replace([]);
   output.appendLine(redactP4Text(message));
   output.show(true);
@@ -1361,6 +1387,112 @@ function showError(message: string): void {
   output.appendLine(redactP4Text(message));
   output.show(true);
   void vscode.window.showErrorMessage(redactP4Text(message));
+}
+
+async function pickMapClient(): Promise<ClientMapping | undefined> {
+  if (mapClients.length === 1) {
+    return mapClients[0];
+  }
+  if (mapClients.length === 0) {
+    showError("No Perforce client is available to edit.");
+    return undefined;
+  }
+  const picked = await vscode.window.showQuickPick(
+    mapClients.map((client) => client.name),
+    { placeHolder: "Choose the Perforce client" },
+  );
+  return mapClients.find((client) => client.name === picked);
+}
+
+async function syncDepotBrowserNode(node?: DepotNode): Promise<void> {
+  if (!node) {
+    showError("Select a depot, directory, or file to sync.");
+    return;
+  }
+  const client = await pickMapClient();
+  if (!client) {
+    return;
+  }
+  const result = await syncDepotNode(sessionP4(), node, client.name);
+  if (result.code !== 0) {
+    showError(result.stderr.trim() || result.stdout.trim() || "Sync failed.");
+    return;
+  }
+  await vscode.commands.executeCommand("perforce.refresh");
+}
+
+async function addDepotBrowserToMap(
+  context: vscode.ExtensionContext,
+  node?: DepotNode,
+): Promise<void> {
+  if (!node) {
+    showError("Select a depot, directory, or file to add to the map.");
+    return;
+  }
+  const client = await pickMapClient();
+  if (!client) {
+    return;
+  }
+  const saved = await addDepotPathToMap({
+    p4: sessionP4(),
+    node,
+    client,
+    explorerFolders,
+    clients: mapClients,
+  });
+  if (!saved.ok) {
+    showError(saved.reason);
+    return;
+  }
+  await refresh(context);
+}
+
+async function removeDepotBrowserFromMap(
+  context: vscode.ExtensionContext,
+  node?: DepotNode,
+): Promise<void> {
+  if (!node) {
+    showError("Select a depot, directory, or file to remove from the map.");
+    return;
+  }
+  const client = await pickMapClient();
+  if (!client) {
+    return;
+  }
+  const saved = await removeDepotPathFromMap({
+    p4: sessionP4(),
+    node,
+    client,
+    explorerFolders,
+    clients: mapClients,
+  });
+  if (!saved.ok) {
+    showError(saved.reason);
+    return;
+  }
+  await refresh(context);
+}
+
+async function showDepotBrowserFileHistory(node?: DepotNode): Promise<void> {
+  if (!node) {
+    showError("Select a file to show history.");
+    return;
+  }
+  const history = await loadFileHistory(sessionP4(), node);
+  if (!history.ok) {
+    showError(history.message ?? history.reason);
+    return;
+  }
+  if (history.entries.length === 0) {
+    void vscode.window.showInformationMessage(`No file history for ${node.depotPath}.`);
+    return;
+  }
+  for (const entry of history.entries) {
+    output.appendLine(
+      `${entry.depotFile}#${entry.revision} change ${entry.change} by ${entry.user} ${entry.description}`,
+    );
+  }
+  output.show(true);
 }
 
 async function addClientMapPath(
