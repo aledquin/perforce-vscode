@@ -2,7 +2,7 @@
 
 Living task list for decided work. The locked product plan stays in `docs/perforce-scm-panel-plan.md`. This file records what was decided, what landed, and what is still open.
 
-**Checked against:** `main` `86c26ab` after PR #20  
+**Checked against:** `main` `af04f57` after PR #21  
 **Updated:** 2026-12-30
 
 Status values: `done`, `partial`, `open`, `deferred`, `requested`.
@@ -66,6 +66,7 @@ When code and this checklist disagree, trust the code and update this file.
 - [x] Batch file lists with `p4 -x`, run reads in the background, track PIDs. PR #15.
 - [x] Keep one Source Control provider per client; changelists stay groups. PR #15.
 - [x] Specialist skills for map, approach, tests, and gap finding. PR #16.
+- [x] Refresh those skills and add client-view and planning-scope guides. PR #21.
 - [x] Save the living task checklist and a skill that tracks and updates it.
 - [x] Resolve symlink workspace paths to the real client path. PR #19.
 - [ ] Keep status and sync alive on large workspaces. PR #20. Partial: Bugbot follow-ups still open.
@@ -77,7 +78,7 @@ When code and this checklist disagree, trust the code and update this file.
 - [ ] Later: client switcher menu at the top of the Perforce Source Control panel. v1 keeps one provider per client.
 - [ ] Later: dedicated Perforce sidebar depot tree, separate from the read-only depot browser.
 - [ ] Publish to Open VSX when the extension is stable enough for others. Decision 19.
-- [ ] Requested, not yet planned: workspace-view panel to add or remove files or tree directories from the Perforce client map. Needs a locked scope before implementation.
+- [ ] Requested, not yet planned: workspace-view panel to add or remove files or tree directories from the Perforce client map. Client-view and planning-scope skills now exist. Needs a locked scope before implementation.
 - [ ] Deferred: annotate, richer resolve, streams, labels, review integration, studio and binary workflows.
 - [ ] Deferred: SSO, Windows and macOS packages, Agent and Composer awareness.
 

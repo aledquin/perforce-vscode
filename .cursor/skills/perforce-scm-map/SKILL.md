@@ -5,7 +5,7 @@ description: Locate Perforce SCM extension files by concern. Use when asked wher
 
 # Where everything lives
 
-Repo root: `/workspace` on this checkout. Runtime entry is `src/extension.ts`, compiled to `out/extension.js`.
+Repo root is the checkout root. Runtime entry is `src/extension.ts`, compiled to `out/extension.js`.
 
 ## Start here
 
@@ -14,8 +14,11 @@ Repo root: `/workspace` on this checkout. Runtime entry is `src/extension.ts`, c
 | What does the extension register? | `src/extension.ts` `activate` |
 | Which commands and menus exist? | `package.json` `contributes` |
 | How does refresh connect and load? | `src/extension.ts` `refreshNow` |
+| How is overlapping refresh collapsed? | `src/services/coalescedRefresh.ts` |
+| How is the client View read and matched? | `.cursor/skills/perforce-scm-client-view/SKILL.md` |
 | What is the product plan? | `docs/perforce-scm-panel-plan.md` |
 | What decided work is done or still open? | `docs/perforce-scm-checklist.md` |
+| What later surfaces are still separate? | `.cursor/skills/perforce-scm-planning-scope/SKILL.md` |
 | How do I run tests or package? | `package.json` scripts, `README.md` |
 
 ## Layers
@@ -26,8 +29,9 @@ Repo root: `/workspace` on this checkout. Runtime entry is `src/extension.ts`, c
 | --- | --- |
 | `src/discovery/paths.ts` | Path normalize, inside, overlap |
 | `src/discovery/realPath.ts` | Resolve a symlink path to the real client path, and name the workspace path VS Code shows |
-| `src/discovery/discoverClients.ts` | `p4 clients`, host match |
-| `src/discovery/assignProviders.ts` | Explorer folders to one provider per client; refuse overlap |
+| `src/discovery/discoverClients.ts` | `p4 clients`, `p4 client -o`, host match, View enrichment |
+| `src/discovery/assignProviders.ts` | Explorer folders to one provider per client; apply client View; refuse overlap |
+| `src/p4/parseClients.ts` | `-ztag` client records, including `View` and `View0` lines |
 
 ### Perforce CLI
 
@@ -46,6 +50,7 @@ Repo root: `/workspace` on this checkout. Runtime entry is `src/extension.ts`, c
 | `src/p4/localPath.ts` | Prefer a real filesystem path over `//client/...` |
 | `src/p4/havePrint.ts` | Have-revision print targets |
 | `src/p4/haveCache.ts` | Cache have content until refresh |
+| `src/p4/requestSize.ts` | Detect maxresults errors and list child paths for a retry |
 
 ### Domain services
 
@@ -59,7 +64,6 @@ Repo root: `/workspace` on this checkout. Runtime entry is `src/extension.ts`, c
 | `src/services/shelveService.ts` | Shelve argv for a numbered changelist |
 | `src/services/syncService.ts` | Sync requires explicit paths; splits a folder when the server reports maxresults |
 | `src/services/coalescedRefresh.ts` | Collapse overlapping refresh requests into one follow-up run |
-| `src/p4/requestSize.ts` | Detect maxresults errors and list child paths for a retry |
 | `src/services/resolveService.ts` | Resolve yours, theirs, merge flags |
 | `src/services/debounce.ts` | Debounce file-watcher refresh |
 
@@ -71,6 +75,8 @@ Repo root: `/workspace` on this checkout. Runtime entry is `src/extension.ts`, c
 | `src/scm/vscodeScm.ts` | Real `vscode.scm` adapter, diffs, default submit input |
 | `src/scm/statusDecoration.ts` | Status letters and colors |
 | `src/scm/fileDecorations.ts` | File decoration provider |
+
+There is no `TreeDataProvider`, no `contributes.views`, and no client-spec write path in this checkout.
 
 ### Commands in `src/extension.ts`
 

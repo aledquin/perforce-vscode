@@ -18,7 +18,7 @@ The living list is `docs/perforce-scm-checklist.md`. The locked product plan is 
 
 1. `docs/perforce-scm-checklist.md`
 2. `docs/perforce-scm-panel-plan.md` for the original decided scope
-3. The current checkout, using the map, approach, and tests skills
+3. The current checkout, using the map, approach, tests, client-view, and planning-scope skills
 4. Recent merged PRs only when a checklist row names one
 
 ## Status rules
