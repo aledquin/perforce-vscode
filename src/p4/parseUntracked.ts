@@ -8,7 +8,11 @@ export type StatusFile = {
 
 export function buildUntrackedArgs(folder: string): string[] {
   const trimmed = folder.replace(/\/+$/, "");
-  return ["-ztag", "status", "-a", "-e", `${trimmed}/...`];
+  return buildStatusArgs(`${trimmed}/...`);
+}
+
+export function buildStatusArgs(target: string): string[] {
+  return ["-ztag", "status", "-a", "-e", target];
 }
 
 export function parseUntrackedZtag(stdout: string): string[] {

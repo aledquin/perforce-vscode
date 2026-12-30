@@ -35,7 +35,7 @@ Add, edit, and delete first classify each selected file with batched `p4 fstat`,
 
 Reads may run at the same time. Writes listed in `src/p4/writeQueue.ts` run one at a time per client. Each spawn records its pid, logs `> pid <n>`, and drops the pid on exit. `deactivate` kills tracked processes.
 
-Hung commands time out after 15 seconds. A timed-out write keeps the client write queue until that process exits.
+Hung metadata commands time out after 15 seconds. Long commands such as `status`, `sync`, `submit`, and `print` use a 10 minute idle timeout that resets while `p4` is still writing output. A timed-out process gets `SIGTERM`, then `SIGKILL` if it stays alive. A timed-out write keeps the client write queue until that process exits. If `p4 status` or `p4 sync` hits the server maxresults limit, the folder is split into immediate children and retried.
 
 ## Logging and secrets
 

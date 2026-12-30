@@ -3,8 +3,15 @@ import { isLocalFsPath } from "../p4/localPath";
 import { fileCommand } from "../p4/p4Args";
 import { parseOpenedZtag, parsePendingChangesZtag, type OpenedFile } from "../p4/parseOpened";
 import { parseShelvedZtag } from "../p4/parseShelved";
-import { buildUntrackedArgs, parseStatusZtag, type StatusFile } from "../p4/parseUntracked";
+import { buildStatusArgs, parseStatusZtag, type StatusFile } from "../p4/parseUntracked";
 import { parseZtagRecords } from "../p4/parseClients";
+import {
+  childQueryPaths,
+  folderWildcard,
+  isRequestTooLarge,
+  readDirEntries,
+  type ListDir,
+} from "../p4/requestSize";
 import { providerClaimsPath, type ProviderAssignment } from "../discovery/assignProviders";
 import type { ChangelistSnapshot } from "../scm/providerRegistry";
 
@@ -20,16 +27,21 @@ type PathQuery = {
   depotFile?: string;
 };
 
+export type WorkspaceLoadOptions = {
+  listDir?: ListDir;
+};
+
 export async function loadClientWorkspace(
   p4: P4Runner,
   assignment: ProviderAssignment,
   explorerFolders: string[],
+  options?: WorkspaceLoadOptions,
 ): Promise<ClientWorkspace> {
   const warnings: string[] = [];
   const [opened, pending, statusFiles, shelved] = await Promise.all([
     loadOpened(p4, assignment, warnings),
     loadPending(p4, assignment, warnings),
-    loadUntracked(p4, assignment, explorerFolders, warnings),
+    loadUntracked(p4, assignment, explorerFolders, warnings, options?.listDir ?? readDirEntries),
     loadShelved(p4, assignment, warnings),
   ]);
   const openedPaths = new Set(opened.map((file) => file.clientFile));
@@ -136,6 +148,7 @@ async function loadUntracked(
   assignment: ProviderAssignment,
   explorerFolders: string[],
   warnings: string[],
+  listDir: ListDir,
 ): Promise<StatusFile[]> {
   const folders = assignment.mappedPaths.filter((mapped) =>
     explorerFolders.some(
@@ -146,22 +159,13 @@ async function loadUntracked(
   const folderFiles = await Promise.all(
     targets.map(async (folder) => {
       try {
-        const status = await p4.run(buildUntrackedArgs(folder), { client: assignment.clientName });
-        if (status.code !== 0) {
-          warnings.push(status.stderr.trim() || status.stdout.trim() || `p4 status failed for ${folder}`);
-        }
-        const parsed = parseStatusZtag(status.stdout);
-        const localPaths = await resolveLocalPaths(
+        return await loadStatusTarget(
           p4,
-          assignment.clientName,
-          parsed.map((file) => ({ path: file.path })),
+          assignment,
+          folderWildcard(folder),
+          warnings,
+          listDir,
         );
-        return parsed.flatMap((file, index) => {
-          const localPath = localPaths[index];
-          return localPath && providerClaimsPath(assignment, localPath)
-            ? [{ path: localPath, action: file.action }]
-            : [];
-        });
       } catch (error) {
         warnings.push(error instanceof Error ? error.message : String(error));
         return [];
@@ -178,6 +182,46 @@ async function loadUntracked(
     }
   }
   return files;
+}
+
+async function loadStatusTarget(
+  p4: P4Runner,
+  assignment: ProviderAssignment,
+  target: string,
+  warnings: string[],
+  listDir: ListDir,
+): Promise<StatusFile[]> {
+  const status = await p4.run(buildStatusArgs(target), { client: assignment.clientName });
+  const errorText = `${status.stderr}\n${status.stdout}`;
+  if (status.code !== 0 && isRequestTooLarge(errorText) && target.endsWith("/...")) {
+    try {
+      const children = await childQueryPaths(target.slice(0, -4), listDir);
+      if (children.length > 0) {
+        const nested: StatusFile[] = [];
+        for (const child of children) {
+          nested.push(...(await loadStatusTarget(p4, assignment, child, warnings, listDir)));
+        }
+        return nested;
+      }
+    } catch (error) {
+      warnings.push(error instanceof Error ? error.message : String(error));
+    }
+  }
+  if (status.code !== 0) {
+    warnings.push(status.stderr.trim() || status.stdout.trim() || `p4 status failed for ${target}`);
+  }
+  const parsed = parseStatusZtag(status.stdout);
+  const localPaths = await resolveLocalPaths(
+    p4,
+    assignment.clientName,
+    parsed.map((file) => ({ path: file.path })),
+  );
+  return parsed.flatMap((file, index) => {
+    const localPath = localPaths[index];
+    return localPath && providerClaimsPath(assignment, localPath)
+      ? [{ path: localPath, action: file.action }]
+      : [];
+  });
 }
 
 type ShelvedGroup = {
