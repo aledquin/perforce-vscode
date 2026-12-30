@@ -9,4 +9,4 @@ This repository is a Cursor / VS Code Perforce Source Control extension. Before 
 5. `.cursor/skills/perforce-scm-client-view/SKILL.md` — how the client View is read and matched today
 6. `.cursor/skills/perforce-scm-planning-scope/SKILL.md` — how to keep a new panel separate from later plan work
 
-The locked product plan is `docs/perforce-scm-panel-plan.md`. If a skill and the code disagree, trust the code and say the skill is stale.
+The locked product plan is `docs/perforce-scm-panel-plan.md`. The locked client-map follow-up is `docs/perforce-client-map-plan.md`. If a skill and the code disagree, trust the code and say the skill is stale.

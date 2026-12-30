@@ -17,6 +17,7 @@ Repo root is the checkout root. Runtime entry is `src/extension.ts`, compiled to
 | How is overlapping refresh collapsed? | `src/services/coalescedRefresh.ts` |
 | How is the client View read and matched? | `.cursor/skills/perforce-scm-client-view/SKILL.md` |
 | What is the product plan? | `docs/perforce-scm-panel-plan.md` |
+| What is the client-map follow-up plan? | `docs/perforce-client-map-plan.md` |
 | What later surfaces are still separate? | `.cursor/skills/perforce-scm-planning-scope/SKILL.md` |
 | How do I run tests or package? | `package.json` scripts, `README.md` |
 

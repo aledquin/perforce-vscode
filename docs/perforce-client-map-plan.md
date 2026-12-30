@@ -1,13 +1,13 @@
 # Perforce Client Map Panel
 
 **Owner:** Alvaro Quintana Carvacho  
-**Status:** Draft for review  
+**Status:** Locked  
 **Scope:** Planning only. No implementation in this document.  
 **Checkout:** `af04f57` on `main`
 
 This plan describes a Cursor panel for the Perforce client map. The panel lets the user add or remove files and tree directories from the current client's View. It is a narrow client-spec editor. It is not the Source Control changelist panel, not the client switcher, not the depot browser, and not the dedicated depot sidebar tree.
 
-The locked version-one plan in `docs/perforce-scm-panel-plan.md` still lists a full client editor as a non-goal. This follow-up asks to change that one non-goal for View lines only. Root, AltRoots, Host, streams, client creation, and client switching stay out.
+The locked version-one plan in `docs/perforce-scm-panel-plan.md` still lists a full client editor as a non-goal. This follow-up changes that one non-goal for View lines only. Root, AltRoots, Host, streams, client creation, and client switching stay out.
 
 ---
 
@@ -35,7 +35,7 @@ After a mapping change, Source Control follows `mappedPaths`. Opened files stay 
 
 ---
 
-## 2. Proposed panel
+## 2. Panel
 
 Ship a sidebar tree named **Client Map**. Use the stable VS Code view API: `contributes.viewsContainers`, `contributes.views`, and `TreeDataProvider`. Do not put this tree inside Source Control groups.
 
@@ -57,7 +57,7 @@ Row actions:
 
 - Remove mapping
 
-Explorer can later offer Add to Client Map and Remove from Client Map. Those menu items are optional follow-up inside this same panel, not a separate depot tree.
+The first ship uses tree actions only. Explorer Add to Client Map and Remove from Client Map stay a later follow-up inside this same panel, not a separate depot tree.
 
 When more than one client is active, Add asks which client to edit. The default is the client that already claims the selected path. If no client claims it, the user picks from the active clients. The panel never silently uses the first session.
 
@@ -94,7 +94,7 @@ The client-relative path is the selected local directory under the client root o
 
 1. `p4 where` on the local directory, when the server already maps it.
 2. The nearest parent View line, rewritten for the new child path.
-3. A prompt. The prompt default is the parent-derived depot path when one exists.
+3. A prompt, only when both `p4 where` and the parent View line fail. The prompt default is the parent-derived depot path when one exists.
 
 If the directory is already included, the add is a no-op and the panel says so.
 
@@ -213,7 +213,7 @@ Live-only checks, on the remote Linux client:
 4. Spec read, View edit, `p4 client -i`, write queue, overlap refusal.
 5. Add directory, add file, remove, confirmation.
 6. Fallback View mapping, refresh after save.
-7. Explorer add/remove menus if the tree actions are already stable.
+7. Explorer add/remove menus stay later. The first ship stops at tree actions.
 
 Each step should be usable on its own against a fake `p4` runner. Live checks stay on Alvaro's client.
 
@@ -221,24 +221,21 @@ Each step should be usable on its own against a fake `p4` runner. Live checks st
 
 ## 10. Decisions for Alvaro
 
-These are proposed. They are not locked until Alvaro confirms them.
+Decisions 1 through 13 are locked. No open questions remain.
 
-1. **Surface. Proposed.** Sidebar Client Map tree on the stable views API. Not a Source Control group, not the depot browser, not the depot sidebar tree.
-2. **Plan exception. Proposed.** Allow a View-only editor. Keep the full client editor, client switcher, streams, and client creation out.
-3. **Edit scope. Proposed.** View lines only. Root and AltRoots stay read-only.
-4. **Active client. Proposed.** If several providers are active, Add uses the client that claims the path, otherwise asks. Never default to the first session.
-5. **Add lines. Proposed.** Directories use `/...`. Files do not. Depot path comes from `p4 where`, then the parent View line, then a prompt.
-6. **Remove lines. Proposed.** Delete an exact include. Otherwise append an exclude. Removing an exclude restores the broader include. Refuse to delete the last include.
-7. **Quoted and extra wildcards. Proposed.** Show them. Refuse add/remove until matching can keep those paths intact.
-8. **Save. Proposed.** `p4 client -o`, edit View, `p4 client -i` on stdin. Queue `client` as a write. Refuse overlap. Refresh after success.
-9. **Matcher. Proposed.** Fix subdirectory exclude matching in this same panel, because Remove depends on it.
-10. **After remove. Proposed.** Confirm. Do not revert or delete local files. Hide unmapped rows. Leave opened files opened on the server.
-11. **Fallback. Proposed.** `perforce.client` keeps View and AltRoots.
-
-Open questions:
-
-- Should Explorer get Add to Client Map and Remove from Client Map in the first ship, or only the tree actions?
-- Should a failed `p4 where` during Add always prompt, even when a parent View line can derive the depot path?
+1. **Surface. Decided.** Sidebar Client Map tree on the stable views API. Not a Source Control group, not the depot browser, not the depot sidebar tree.
+2. **Plan exception. Decided.** Allow a View-only editor. Keep the full client editor, client switcher, streams, and client creation out.
+3. **Edit scope. Decided.** View lines only. Root and AltRoots stay read-only.
+4. **Active client. Decided.** If several providers are active, Add uses the client that claims the path, otherwise asks. Never default to the first session.
+5. **Add lines. Decided.** Directories use `/...`. Files do not. Depot path comes from `p4 where`, then the parent View line, then a prompt.
+6. **Remove lines. Decided.** Delete an exact include. Otherwise append an exclude. Removing an exclude restores the broader include. Refuse to delete the last include.
+7. **Quoted and extra wildcards. Decided.** Show them. Refuse add/remove until matching can keep those paths intact.
+8. **Save. Decided.** `p4 client -o`, edit View, `p4 client -i` on stdin. Queue `client` as a write. Refuse overlap. Refresh after success.
+9. **Matcher. Decided.** Fix subdirectory exclude matching in this same panel, because Remove depends on it.
+10. **After remove. Decided.** Confirm. Do not revert or delete local files. Hide unmapped rows. Leave opened files opened on the server.
+11. **Fallback. Decided.** `perforce.client` keeps View and AltRoots.
+12. **Explorer menus. Decided.** The first ship uses tree actions only. Explorer Add to Client Map and Remove from Client Map stay later.
+13. **Failed `p4 where`. Decided.** If `p4 where` fails, use the parent View line. Prompt only when that parent derivation also fails.
 
 ---
 
@@ -264,4 +261,6 @@ Open questions:
 - Save uses `p4 client -o` and `p4 client -i`, queues the write, and refuses overlap.
 - Subdirectory exclude matching is part of this panel, because Remove depends on it.
 - Tests are listed as unit cases plus live-only Cursor and `p4` checks.
-- Implementation stays blocked until the decisions in section 10 are locked.
+- The first ship uses tree actions only. Explorer add/remove menus stay later.
+- If `p4 where` fails, Add uses the parent View line and prompts only when that also fails.
+- Thirteen decisions are locked. Implementation still waits for an explicit go.
