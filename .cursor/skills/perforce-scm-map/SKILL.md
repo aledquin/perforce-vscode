@@ -56,7 +56,9 @@ Repo root: `/workspace` on this checkout. Runtime entry is `src/extension.ts`, c
 | `src/services/commandTarget.ts` | Which changelist and files a menu click means |
 | `src/services/selection.ts` | Collect selected paths from command arguments |
 | `src/services/shelveService.ts` | Shelve argv for a numbered changelist |
-| `src/services/syncService.ts` | Sync requires explicit paths |
+| `src/services/syncService.ts` | Sync requires explicit paths; splits a folder when the server reports maxresults |
+| `src/services/coalescedRefresh.ts` | Collapse overlapping refresh requests into one follow-up run |
+| `src/p4/requestSize.ts` | Detect maxresults errors and list child paths for a retry |
 | `src/services/resolveService.ts` | Resolve yours, theirs, merge flags |
 | `src/services/debounce.ts` | Debounce file-watcher refresh |
 

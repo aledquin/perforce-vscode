@@ -53,6 +53,16 @@
           "type": "boolean",
           "default": true
         },
+        "perforce.commandTimeoutMs": {
+          "type": "number",
+          "default": 15000,
+          "description": "How long to wait for a hung metadata command such as p4 opened or p4 info."
+        },
+        "perforce.longCommandTimeoutMs": {
+          "type": "number",
+          "default": 600000,
+          "description": "Idle timeout for long commands such as p4 status, p4 sync, and p4 submit. The timer resets while the command is still writing output."
+        },
         "perforce.confirmRevert": {
           "type": "boolean",
           "default": true

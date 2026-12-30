@@ -18,6 +18,35 @@ export type P4Runner = {
 };
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+const DEFAULT_LONG_TIMEOUT_MS = 600_000;
+const DEFAULT_KILL_GRACE_MS = 2_000;
+
+const LONG_RUNNING_COMMANDS = new Set([
+  "describe",
+  "fstat",
+  "print",
+  "reconcile",
+  "shelve",
+  "status",
+  "submit",
+  "sync",
+  "unshelve",
+  "where",
+]);
+
+export type P4CliOptions = {
+  longTimeoutMs?: number;
+  killGraceMs?: number;
+};
+
+export function p4Verb(args: string[]): string | undefined {
+  return args.find((arg) => !arg.startsWith("-"));
+}
+
+export function isLongRunningP4Command(args: string[]): boolean {
+  const verb = p4Verb(args);
+  return verb !== undefined && LONG_RUNNING_COMMANDS.has(verb);
+}
 
 export class P4Cli implements P4Runner {
   private readonly writes = new WriteQueue();
@@ -25,12 +54,18 @@ export class P4Cli implements P4Runner {
   private readonly children = new Map<number, ChildProcess>();
   private defaultCwd: string | undefined;
   private disposed = false;
+  private readonly longTimeoutMs: number;
+  private readonly killGraceMs: number;
 
   constructor(
     private readonly binary: string = "p4",
     private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS,
     private readonly log?: (line: string) => void,
-  ) {}
+    options?: P4CliOptions,
+  ) {
+    this.longTimeoutMs = options?.longTimeoutMs ?? DEFAULT_LONG_TIMEOUT_MS;
+    this.killGraceMs = options?.killGraceMs ?? DEFAULT_KILL_GRACE_MS;
+  }
 
   setEnv(name: string, value: string): void {
     this.envOverlay[name] = value;
@@ -84,11 +119,27 @@ export class P4Cli implements P4Runner {
       let stderr = "";
       let timedOut = false;
       let settled = false;
-      const timer = setTimeout(() => {
-        timedOut = true;
-        child.kill("SIGTERM");
-        this.log?.(`> timed out after ${this.timeoutMs}ms`);
-      }, this.timeoutMs);
+      const longRunning = isLongRunningP4Command(args);
+      const timeoutMs = longRunning ? this.longTimeoutMs : this.timeoutMs;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let killTimer: ReturnType<typeof setTimeout> | undefined;
+
+      const armTimer = () => {
+        if (timer) {
+          clearTimeout(timer);
+        }
+        timer = setTimeout(() => {
+          timedOut = true;
+          child.kill("SIGTERM");
+          this.log?.(`> timed out after ${timeoutMs}ms`);
+          killTimer = setTimeout(() => {
+            if (!settled) {
+              child.kill("SIGKILL");
+            }
+          }, this.killGraceMs);
+        }, timeoutMs);
+      };
+      armTimer();
 
       const forget = () => {
         if (child.pid) {
@@ -101,7 +152,12 @@ export class P4Cli implements P4Runner {
           return;
         }
         settled = true;
-        clearTimeout(timer);
+        if (timer) {
+          clearTimeout(timer);
+        }
+        if (killTimer) {
+          clearTimeout(killTimer);
+        }
         forget();
         settle();
       };
@@ -110,9 +166,15 @@ export class P4Cli implements P4Runner {
       child.stderr.setEncoding("utf8");
       child.stdout.on("data", (chunk: string) => {
         stdout += chunk;
+        if (longRunning && !timedOut) {
+          armTimer();
+        }
       });
       child.stderr.on("data", (chunk: string) => {
         stderr += chunk;
+        if (longRunning && !timedOut) {
+          armTimer();
+        }
       });
       child.on("error", (error) => {
         this.log?.(redactP4Text(error.message));

@@ -41,6 +41,7 @@ Most tests call parsers and services with a fake `P4Runner`. A few `P4Cli` tests
 | `src/test/v1Gaps.test.ts` | Settings port, changelist number, selection, trust errors, shelves, write queue, have cache |
 | `src/test/gapFixes.test.ts` | Client-syntax batched `fstat`, Open for Delete menus, multi-client group ownership, multiline descriptions, timeout write order, stdin close |
 | `src/test/symlinkPath.test.ts` | Symlink workspace paths resolve to the real client path, including a missing file and opened-changelist lookup |
+| `src/test/timeoutAndMaxresults.test.ts` | Long status/sync timeouts, SIGKILL after hang, maxresults folder split, coalesced refresh |
 
 ## How to find gaps the suite does not count
 

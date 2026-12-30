@@ -37,7 +37,8 @@ import {
 } from "./services/commandTarget";
 import { commandFilePaths } from "./services/selection";
 import { buildShelveArgs } from "./services/shelveService";
-import { buildSyncArgs } from "./services/syncService";
+import { CoalescedRefresh } from "./services/coalescedRefresh";
+import { buildSyncArgs, syncMappedRoots } from "./services/syncService";
 import { loadClientWorkspace } from "./services/workspaceService";
 import { PerforceFileDecorations } from "./scm/fileDecorations";
 import { ProviderRegistry, type ChangelistSnapshot } from "./scm/providerRegistry";
@@ -65,7 +66,7 @@ const haveCache = new HaveCache();
 let explorerFolders: string[] = [];
 let workspaceAliases: WorkspaceFolderAlias[] = [];
 let retryingLogin = false;
-let refreshQueue: Promise<void> = Promise.resolve();
+let refreshLoop: CoalescedRefresh | undefined;
 let decorations: PerforceFileDecorations;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
@@ -74,7 +75,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   output.show(true);
   registry = new ProviderRegistry(createVscodeScmApi());
   decorations = new PerforceFileDecorations();
-  p4 = new P4Cli(configPath(), 15_000, (line) => output.appendLine(line));
+  const settings = vscode.workspace.getConfiguration("perforce");
+  p4 = new P4Cli(
+    configPath(),
+    timeoutSetting(settings, "commandTimeoutMs", 15_000),
+    (line) => output.appendLine(line),
+    {
+      longTimeoutMs: timeoutSetting(settings, "longCommandTimeoutMs", 600_000),
+    },
+  );
+  refreshLoop = new CoalescedRefresh(() => refreshNow(context));
   statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   statusBar.command = "perforce.refresh";
   const refreshSoon = debounce(400, () => {
@@ -182,12 +192,10 @@ export function deactivate(): void {
 }
 
 async function refresh(context: vscode.ExtensionContext): Promise<void> {
-  const run = refreshQueue.then(() => refreshNow(context), () => refreshNow(context));
-  refreshQueue = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  return run;
+  if (!refreshLoop) {
+    refreshLoop = new CoalescedRefresh(() => refreshNow(context));
+  }
+  return refreshLoop.request();
 }
 
 async function refreshNow(context: vscode.ExtensionContext): Promise<void> {
@@ -408,11 +416,7 @@ async function syncOpenFolders(arg?: unknown): Promise<void> {
       }
       const syncPaths = roots.map((root) => `${root}/...`);
       buildSyncArgs(syncPaths);
-      const invocation = fileCommand(["sync"], syncPaths);
-      const result = await runP4(invocation.args, {
-        client: session.assignment.clientName,
-        stdin: invocation.stdin,
-      });
+      const result = await syncMappedRoots(sessionP4(), session.assignment.clientName, roots);
       output.appendLine(redactP4Text(result.stdout || result.stderr));
       if (result.code !== 0) {
         showError(result.stderr || result.stdout);
@@ -1290,6 +1294,15 @@ function readP4Config(startDir: string): string | undefined {
 
 function configPath(): string {
   return vscode.workspace.getConfiguration("perforce").get<string>("path") || "p4";
+}
+
+function timeoutSetting(
+  settings: vscode.WorkspaceConfiguration,
+  key: string,
+  fallback: number,
+): number {
+  const value = settings.get<number>(key);
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
 function p4MissingMessage(error: unknown): string {
