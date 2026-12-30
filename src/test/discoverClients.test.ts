@@ -1,88 +1,69 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { discoverClients } from "../discovery/discoverClients";
-import type { ClientSpec } from "../p4/parseClients";
+import type { P4Result, P4Runner } from "../p4/p4Cli";
 
-function spec(partial: Partial<ClientSpec> & Pick<ClientSpec, "client" | "root">): ClientSpec {
-  return {
-    owner: "alvaro",
-    host: "",
-    altRoots: [],
-    view: [],
-    description: "",
-    ...partial,
-  };
+class FakeP4 implements P4Runner {
+  constructor(private readonly replies: Record<string, P4Result>) {}
+
+  async run(args: string[]): Promise<P4Result> {
+    const key = args.join(" ");
+    const reply = this.replies[key];
+    if (!reply) {
+      throw new Error(`unexpected p4 ${key}`);
+    }
+    return reply;
+  }
 }
 
-describe("discoverClients", () => {
-  it("matches an Explorer folder to a client Root", () => {
-    const matches = discoverClients({
-      explorerPaths: ["/home/alvaro/alpha"],
-      hostname: "linux-dev",
-      clients: [spec({ client: "alpha", root: "/home/alvaro/alpha" })],
+describe("client discovery", () => {
+  it("lists clients with p4 -ztag clients and keeps host matches", async () => {
+    const p4 = new FakeP4({
+      "-ztag clients": {
+        code: 0,
+        stderr: "",
+        stdout: [
+          "... client client-alpha",
+          "... Host testhost",
+          "... Root /workspace/alpha",
+          "",
+          "... client client-other",
+          "... Host otherhost",
+          "... Root /workspace/other",
+          "",
+        ].join("\n"),
+      },
+      "-ztag client -o client-alpha": {
+        code: 0,
+        stderr: "",
+        stdout: [
+          "... Client client-alpha",
+          "... Host testhost",
+          "... Root /workspace/alpha",
+          "",
+        ].join("\n"),
+      },
+      "-ztag client -o client-other": {
+        code: 0,
+        stderr: "",
+        stdout: [
+          "... Client client-other",
+          "... Host otherhost",
+          "... Root /workspace/other",
+          "",
+        ].join("\n"),
+      },
     });
-    assert.equal(matches.length, 1);
-    assert.equal(matches[0].client, "alpha");
-    assert.equal(matches[0].mappedFolder, "/home/alvaro/alpha");
-  });
 
-  it("matches an Explorer folder through AltRoots", () => {
-    const matches = discoverClients({
-      explorerPaths: ["/mnt/alpha/src"],
-      hostname: "linux-dev",
-      clients: [
-        spec({
-          client: "alpha",
-          root: "/home/alvaro/alpha",
-          altRoots: ["/mnt/alpha"],
-        }),
-      ],
-    });
-    assert.equal(matches.length, 1);
-    assert.equal(matches[0].clientRoot, "/mnt/alpha");
-    assert.equal(matches[0].mappedFolder, "/mnt/alpha/src");
-  });
-
-  it("rejects a client whose Host does not match this machine", () => {
-    const matches = discoverClients({
-      explorerPaths: ["/home/alvaro/alpha"],
-      hostname: "linux-dev",
-      clients: [spec({ client: "alpha", root: "/home/alvaro/alpha", host: "other-host" })],
-    });
-    assert.deepEqual(matches, []);
-  });
-
-  it("maps a parent Explorer folder onto the client root subdirectory", () => {
-    const matches = discoverClients({
-      explorerPaths: ["/home/alvaro"],
-      hostname: "linux-dev",
-      clients: [spec({ client: "alpha", root: "/home/alvaro/alpha" })],
-    });
-    assert.equal(matches.length, 1);
-    assert.equal(matches[0].mappedFolder, "/home/alvaro/alpha");
-  });
-
-  it("honors a restricted client view", () => {
-    const matches = discoverClients({
-      explorerPaths: ["/home/alvaro/alpha/docs"],
-      hostname: "linux-dev",
-      clients: [
-        spec({
-          client: "alpha",
-          root: "/home/alvaro/alpha",
-          view: ["//depot/src/... //alpha/src/..."],
-        }),
-      ],
-    });
-    assert.deepEqual(matches, []);
-  });
-
-  it("returns no matches when no client maps the Explorer folders", () => {
-    const matches = discoverClients({
-      explorerPaths: ["/tmp/unrelated"],
-      hostname: "linux-dev",
-      clients: [spec({ client: "alpha", root: "/home/alvaro/alpha" })],
-    });
-    assert.deepEqual(matches, []);
+    const result = await discoverClients(p4, "testhost", "");
+    assert.equal(result.ok, true);
+    if (!result.ok) {
+      return;
+    }
+    assert.deepEqual(
+      result.clients.map((client) => client.name),
+      ["client-alpha"],
+    );
+    assert.deepEqual(result.clients[0].roots, ["/workspace/alpha"]);
   });
 });

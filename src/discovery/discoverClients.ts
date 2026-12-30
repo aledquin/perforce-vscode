@@ -1,131 +1,104 @@
-import { intersectFolders, isInsideOrEqual, normalizeFsPath } from "../paths";
-import type { ClientSpec } from "../p4/parseClients";
+import * as os from "node:os";
+import type { ClientMapping } from "./assignProviders";
+import { parseZtagClients, parseZtagRecords } from "../p4/parseClients";
+import type { P4Runner } from "../p4/p4Cli";
 
-export interface ClientMatch {
-  client: string;
-  explorerPath: string;
-  mappedFolder: string;
-  clientRoot: string;
-}
+export type DiscoveryFailure = {
+  ok: false;
+  reason: "p4-missing" | "p4-failed" | "no-clients";
+  message: string;
+};
 
-export interface DiscoverClientsInput {
-  explorerPaths: string[];
-  hostname: string;
-  clients: ClientSpec[];
-}
+export type DiscoverySuccess = {
+  ok: true;
+  clients: ClientMapping[];
+};
 
-export function discoverClients(input: DiscoverClientsInput): ClientMatch[] {
-  const matches: ClientMatch[] = [];
-  const explorerPaths = input.explorerPaths.map(normalizeFsPath);
+export type DiscoveryResult = DiscoverySuccess | DiscoveryFailure;
 
-  for (const explorerPath of explorerPaths) {
-    for (const client of input.clients) {
-      if (!hostMatches(client.host, input.hostname)) {
-        continue;
-      }
-      const mapping = matchClientToExplorer(client, explorerPath);
-      if (mapping) {
-        matches.push(mapping);
-      }
+export async function discoverClients(
+  p4: P4Runner,
+  hostname: string = os.hostname(),
+  user: string | undefined = process.env.P4USER,
+): Promise<DiscoveryResult> {
+  const listArgs = user
+    ? ["-ztag", "clients", "-u", user]
+    : ["-ztag", "clients"];
+  let listing;
+  try {
+    listing = await p4.run(listArgs);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes("ENOENT")) {
+      return {
+        ok: false,
+        reason: "p4-missing",
+        message: "The p4 CLI was not found on this Linux host.",
+      };
     }
+    return { ok: false, reason: "p4-failed", message };
   }
 
-  return matches;
+  if (listing.code !== 0) {
+    return {
+      ok: false,
+      reason: "p4-failed",
+      message: listing.stderr.trim() || listing.stdout.trim() || "p4 clients failed",
+    };
+  }
+
+  const listed = parseZtagClients(listing.stdout);
+  const withAltRoots: ClientMapping[] = [];
+  for (const client of listed) {
+    withAltRoots.push(await enrichClient(p4, client));
+  }
+
+  const matchingHost = withAltRoots.filter((client) =>
+    hostMatches(client.host, hostname),
+  );
+
+  if (matchingHost.length === 0) {
+    return {
+      ok: false,
+      reason: "no-clients",
+      message: "No Perforce client matched this host.",
+    };
+  }
+
+  return { ok: true, clients: matchingHost };
 }
 
-function hostMatches(clientHost: string, hostname: string): boolean {
-  if (!clientHost.trim()) {
+async function enrichClient(
+  p4: P4Runner,
+  client: ClientMapping,
+): Promise<ClientMapping> {
+  try {
+    const spec = await p4.run(["-ztag", "client", "-o", client.name]);
+    if (spec.code !== 0) {
+      return client;
+    }
+    const records = parseZtagRecords(spec.stdout);
+    const record = records[0];
+    if (!record) {
+      return client;
+    }
+    const parsed = parseZtagClients(
+      [
+        `... client ${client.name}`,
+        `... Root ${record.Root?.[0] ?? client.roots[0] ?? ""}`,
+        `... Host ${record.Host?.[0] ?? client.host ?? ""}`,
+        ...(record.AltRoots ?? []).map((value) => `... AltRoots ${value}`),
+      ].join("\n"),
+    );
+    return parsed[0] ?? client;
+  } catch {
+    return client;
+  }
+}
+
+function hostMatches(clientHost: string | undefined, hostname: string): boolean {
+  if (!clientHost || clientHost.trim().length === 0) {
     return true;
   }
-  return clientHost.trim().toLowerCase() === hostname.trim().toLowerCase();
-}
-
-function matchClientToExplorer(client: ClientSpec, explorerPath: string): ClientMatch | undefined {
-  const roots = [client.root, ...client.altRoots].map(normalizeFsPath).filter(Boolean);
-  let best: ClientMatch | undefined;
-
-  for (const root of roots) {
-    const overlap = intersectFolders(explorerPath, root);
-    if (!overlap) {
-      continue;
-    }
-    const mappedFolder = applyView(client, root, overlap);
-    if (!mappedFolder) {
-      continue;
-    }
-    const candidate: ClientMatch = {
-      client: client.client,
-      explorerPath,
-      mappedFolder,
-      clientRoot: root,
-    };
-    if (!best || mappedFolder.length > best.mappedFolder.length) {
-      best = candidate;
-    }
-  }
-
-  return best;
-}
-
-function applyView(client: ClientSpec, clientRoot: string, overlap: string): string | undefined {
-  const includes = viewLocalPaths(client, clientRoot, false);
-  const excludes = viewLocalPaths(client, clientRoot, true);
-
-  const includeRoots = includes.length > 0 ? includes : [clientRoot];
-  let mapped: string | undefined;
-  for (const include of includeRoots) {
-    const hit = intersectFolders(overlap, include);
-    if (hit && (!mapped || hit.length > mapped.length)) {
-      mapped = hit;
-    }
-  }
-  if (!mapped) {
-    return undefined;
-  }
-  if (excludes.some((exclude) => isInsideOrEqual(mapped!, exclude))) {
-    return undefined;
-  }
-  return mapped;
-}
-
-function viewLocalPaths(client: ClientSpec, clientRoot: string, exclusions: boolean): string[] {
-  const paths: string[] = [];
-  for (const line of client.view) {
-    const trimmed = line.trim();
-    if (!trimmed) {
-      continue;
-    }
-    const excluded = trimmed.startsWith("-");
-    if (excluded !== exclusions) {
-      continue;
-    }
-    const body = trimmed.replace(/^[-+]/, "").trim();
-    const parts = body.split(/\s+/);
-    const clientSide = parts[1];
-    if (!clientSide) {
-      continue;
-    }
-    const local = clientPathToLocal(client.client, clientRoot, clientSide);
-    if (local) {
-      paths.push(local);
-    }
-  }
-  return paths;
-}
-
-function clientPathToLocal(clientName: string, clientRoot: string, clientSide: string): string | undefined {
-  const prefix = `//${clientName}`;
-  if (clientSide === `${prefix}/...` || clientSide === prefix) {
-    return clientRoot;
-  }
-  if (!clientSide.startsWith(`${prefix}/`)) {
-    return undefined;
-  }
-  let relative = clientSide.slice(prefix.length + 1);
-  if (relative.endsWith("/...")) {
-    relative = relative.slice(0, -4);
-  } else if (relative.endsWith("...")) {
-    relative = relative.slice(0, -3).replace(/\/$/, "");
-  }
-  return relative ? normalizeFsPath(`${clientRoot}/${relative}`) : clientRoot;
+  return clientHost.toLowerCase() === hostname.toLowerCase();
 }

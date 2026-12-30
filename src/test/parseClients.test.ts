@@ -1,63 +1,45 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parseClientsZtag } from "../p4/parseClients";
+import { parseZtagClients } from "../p4/parseClients";
 
-const TWO_CLIENTS = `... client alpha
-... Update 2026/12/01 10:00:00
-... Access 2026/12/29 09:00:00
-... Owner alvaro
-... Host linux-dev
-... Description Alpha workspace
-... Root /home/alvaro/alpha
-... Options noallwrite noclobber
-... AltRoots0 /mnt/alpha
-... View0 //depot/alpha/... //alpha/alpha/...
+describe("p4 clients tagged output", () => {
+  it("parses client name, Root, Host, and AltRoots from ztag records", () => {
+    const stdout = [
+      "... client client-alpha",
+      "... Update 2024/01/02 03:04:05",
+      "... Access 2024/01/02 03:04:05",
+      "... Owner alice",
+      "... Host linux-box",
+      "... Description Created by alice.",
+      "... Root /workspace/alpha",
+      "... AltRoots /mnt/alpha",
+      "",
+      "... client client-beta",
+      "... Update 2024/01/02 03:04:05",
+      "... Access 2024/01/02 03:04:05",
+      "... Owner alice",
+      "... Host ",
+      "... Description Created by alice.",
+      "... Root /workspace/beta",
+      "",
+    ].join("\n");
 
-... client beta
-... Update 2026/12/02 11:00:00
-... Access 2026/12/29 09:30:00
-... Owner alvaro
-... Host
-... Description Beta workspace
-... Root /home/alvaro/beta
-... Options noallwrite noclobber
-`;
+    const clients = parseZtagClients(stdout);
 
-describe("parseClientsZtag", () => {
-  it("parses tagged client records including AltRoots, Host, and View", () => {
-    const clients = parseClientsZtag(TWO_CLIENTS);
     assert.equal(clients.length, 2);
     assert.deepEqual(clients[0], {
-      client: "alpha",
-      owner: "alvaro",
-      host: "linux-dev",
-      root: "/home/alvaro/alpha",
-      altRoots: ["/mnt/alpha"],
-      view: ["//depot/alpha/... //alpha/alpha/..."],
-      description: "Alpha workspace",
+      name: "client-alpha",
+      roots: ["/workspace/alpha", "/mnt/alpha"],
+      host: "linux-box",
     });
-    assert.equal(clients[1].client, "beta");
-    assert.equal(clients[1].host, "");
-    assert.deepEqual(clients[1].altRoots, []);
-    assert.deepEqual(clients[1].view, []);
+    assert.deepEqual(clients[1], {
+      name: "client-beta",
+      roots: ["/workspace/beta"],
+      host: "",
+    });
   });
 
-  it("returns an empty list for empty tagged output", () => {
-    assert.deepEqual(parseClientsZtag(""), []);
-    assert.deepEqual(parseClientsZtag("\n\n"), []);
-  });
-
-  it("skips malformed records that have no client name", () => {
-    const malformed = `... Owner alvaro
-... Root /tmp/orphan
-
-... client gamma
-... Owner alvaro
-... Root /home/alvaro/gamma
-`;
-    const clients = parseClientsZtag(malformed);
-    assert.equal(clients.length, 1);
-    assert.equal(clients[0].client, "gamma");
-    assert.equal(clients[0].root, "/home/alvaro/gamma");
+  it("returns an empty list for empty p4 clients output", () => {
+    assert.deepEqual(parseZtagClients(""), []);
   });
 });

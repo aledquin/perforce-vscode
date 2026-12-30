@@ -1,70 +1,77 @@
-import { numberedFields, parseZtagRecords } from "./parseZtag";
+import type { ClientMapping } from "../discovery/assignProviders";
+import { normalizeFsPath } from "../discovery/paths";
 
-export interface ClientSpec {
-  client: string;
-  owner: string;
-  host: string;
-  root: string;
-  altRoots: string[];
-  view: string[];
-  description: string;
-}
+type ZtagRecord = Record<string, string[]>;
 
-export function parseClientsZtag(output: string): ClientSpec[] {
-  return parseZtagRecords(output)
-    .map(recordToClient)
-    .filter((client): client is ClientSpec => client !== undefined);
-}
+export function parseZtagClients(stdout: string): ClientMapping[] {
+  const records = parseZtagRecords(stdout);
+  const clients: ClientMapping[] = [];
 
-export function parseClientForm(output: string): ClientSpec | undefined {
-  const fields = new Map<string, string[]>();
-  let current: string | undefined;
-
-  for (const rawLine of output.split(/\r?\n/)) {
-    const fieldMatch = rawLine.match(/^([A-Za-z][A-Za-z0-9]*):\s*(.*)$/);
-    if (fieldMatch) {
-      current = fieldMatch[1];
-      const value = fieldMatch[2];
-      fields.set(current, value ? [value] : []);
+  for (const record of records) {
+    const name = firstValue(record, "client");
+    const root = firstValue(record, "Root") ?? firstValue(record, "root");
+    if (!name || !root) {
       continue;
     }
-    if (current && /^\s+\S/.test(rawLine)) {
-      const list = fields.get(current) ?? [];
-      list.push(rawLine.trim());
-      fields.set(current, list);
-    }
+    const altRoots = (record.AltRoots ?? record.altRoots ?? []).flatMap((value) =>
+      value.split(/\s+/).filter((part) => part.length > 0),
+    );
+    const host = firstValue(record, "Host") ?? firstValue(record, "host") ?? "";
+    const roots = [root, ...altRoots]
+      .map(normalizeFsPath)
+      .filter((value, index, all) => all.indexOf(value) === index);
+    clients.push({
+      name,
+      roots,
+      host,
+    });
   }
 
-  const client = fields.get("Client")?.[0];
-  const root = fields.get("Root")?.[0];
-  if (!client || !root) {
-    return undefined;
-  }
-
-  return {
-    client,
-    owner: fields.get("Owner")?.[0] ?? "",
-    host: fields.get("Host")?.[0] ?? "",
-    root,
-    altRoots: fields.get("AltRoots") ?? [],
-    view: fields.get("View") ?? [],
-    description: (fields.get("Description") ?? []).join("\n"),
-  };
+  return clients;
 }
 
-function recordToClient(record: Record<string, string>): ClientSpec | undefined {
-  const client = record.client ?? record.Client;
-  const root = record.Root;
-  if (!client || !root) {
+export function parseZtagRecords(stdout: string): ZtagRecord[] {
+  const records: ZtagRecord[] = [];
+  let current: ZtagRecord | undefined;
+
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trimEnd();
+    if (line.length === 0) {
+      if (current) {
+        records.push(current);
+        current = undefined;
+      }
+      continue;
+    }
+    if (!line.startsWith("... ")) {
+      continue;
+    }
+    const payload = line.slice(4);
+    const separator = payload.indexOf(" ");
+    const key = separator === -1 ? payload : payload.slice(0, separator);
+    const value = separator === -1 ? "" : payload.slice(separator + 1);
+    if (key === "client" && current) {
+      records.push(current);
+      current = undefined;
+    }
+    if (!current) {
+      current = {};
+    }
+    const existing = current[key] ?? [];
+    existing.push(value);
+    current[key] = existing;
+  }
+
+  if (current) {
+    records.push(current);
+  }
+  return records;
+}
+
+function firstValue(record: ZtagRecord, key: string): string | undefined {
+  const values = record[key];
+  if (!values || values.length === 0) {
     return undefined;
   }
-  return {
-    client,
-    owner: record.Owner ?? "",
-    host: record.Host ?? "",
-    root,
-    altRoots: numberedFields(record, "AltRoots"),
-    view: numberedFields(record, "View"),
-    description: record.Description ?? "",
-  };
+  return values[0];
 }
