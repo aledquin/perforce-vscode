@@ -5,7 +5,7 @@ description: Track and update the Perforce SCM task checklist. Use when asked wh
 
 # Task checklist
 
-The living list is `docs/perforce-scm-checklist.md`. The locked product plan is `docs/perforce-scm-panel-plan.md`. This skill keeps the checklist current. It does not rewrite the plan unless the user asks to change a locked decision.
+The living list is `docs/perforce-scm-checklist.md`. The locked product plan is `docs/perforce-scm-panel-plan.md`. The locked client-map follow-up is `docs/perforce-client-map-plan.md`. This skill keeps the checklist current. It does not rewrite either plan unless the user asks to change a locked decision.
 
 ## When to use it
 
@@ -18,8 +18,9 @@ The living list is `docs/perforce-scm-checklist.md`. The locked product plan is 
 
 1. `docs/perforce-scm-checklist.md`
 2. `docs/perforce-scm-panel-plan.md` for the original decided scope
-3. The current checkout, using the map, approach, tests, client-view, and planning-scope skills
-4. Recent merged PRs only when a checklist row names one
+3. `docs/perforce-client-map-plan.md` when the question is about the Client Map follow-up
+4. The current checkout, using the map, approach, tests, client-view, and planning-scope skills
+5. Recent merged PRs only when a checklist row names one
 
 ## Status rules
 
@@ -38,7 +39,7 @@ Mark a row `done` only after checking the current checkout. Do not treat a passi
 1. Read the checklist. Do not start from memory of an earlier chat.
 2. Recheck any row the question depends on against the current code.
 3. If the checklist is stale, update it before answering.
-4. Report open v1 items first, then later decisions, then follow-ups.
+4. Report open v1 items first, then later decisions, then follow-ups, then Client Map first-ship rows.
 5. Keep requested work separate from locked plan work.
 
 ## How to update
@@ -60,6 +61,6 @@ Do not delete history rows just because they are done. Keep done rows so later c
 ## Rules
 
 - Trust the current checkout over the checklist when they differ, then update the checklist.
-- Do not treat `docs/perforce-scm-panel-plan.md` as implemented behavior.
+- Do not treat `docs/perforce-scm-panel-plan.md` or `docs/perforce-client-map-plan.md` as implemented behavior.
 - Do not add review speculation as a decided task unless the user locked it or it is a remaining plan gap.
 - Keep passwords, tickets, and `P4PASSWD` out of the checklist.
