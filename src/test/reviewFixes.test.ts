@@ -52,6 +52,36 @@ describe("command targeting", () => {
       [],
     );
   });
+
+  it("treats a shelved group as shelf work, not the pending changelist", () => {
+    const target = resolveCommandTarget({
+      arg: {
+        id: "1842-shelved",
+        resourceStates: [{ resourceUri: { fsPath: "/work/a.ts" } }],
+      },
+      clientName: "ws",
+      opened,
+    });
+    assert.equal(target?.kind, "shelved");
+    assert.equal(target?.changelist, "1842");
+    assert.deepEqual(target?.files, ["/work/a.ts"]);
+  });
+
+  it("groups a multi-file shelve by each file's owning changelist", () => {
+    const target = resolveCommandTarget({
+      arg: { resourceUri: { fsPath: "/work/a.ts" } },
+      extra: [
+        { resourceUri: { fsPath: "/work/a.ts" } },
+        { resourceUri: { fsPath: "/work/b.ts" } },
+      ],
+      clientName: "ws",
+      opened,
+    });
+    assert.deepEqual(target?.shelves, [
+      { changelist: "1842", files: ["/work/a.ts"] },
+      { changelist: "default", files: ["/work/b.ts"] },
+    ]);
+  });
 });
 
 describe("per-client sync roots", () => {

@@ -132,6 +132,54 @@ describe("SCM provider registry", () => {
     );
   });
 
+  it("reuses the same Source Control provider on a later refresh", () => {
+    const scm = new FakeScm();
+    const registry = new ProviderRegistry(scm);
+    const assignment = assignProviders(
+      ["/workspace"],
+      [{ name: "client-alpha", roots: ["/workspace/alpha"] }],
+    );
+
+    registry.sync(assignment);
+    const first = registry.providerForClient("client-alpha");
+    registry.sync(assignment);
+    const second = registry.providerForClient("client-alpha");
+
+    assert.equal(scm.created.length, 1);
+    assert.equal(first, second);
+    assert.equal((first as FakeSourceControl).disposed, false);
+  });
+
+  it("updates changelist groups in place so refresh does not recreate them", () => {
+    const scm = new FakeScm();
+    const registry = new ProviderRegistry(scm);
+    registry.sync(
+      assignProviders(["/workspace"], [{ name: "client-alpha", roots: ["/workspace/alpha"] }]),
+    );
+    registry.applyChangelists("client-alpha", [
+      {
+        id: "default",
+        description: "Default",
+        files: [{ path: "/workspace/alpha/a.ts", action: "edit" }],
+      },
+    ]);
+    const firstGroup = registry.providerForClient("client-alpha")?.groups[0];
+
+    registry.applyChangelists("client-alpha", [
+      {
+        id: "default",
+        description: "Default",
+        files: [{ path: "/workspace/alpha/b.ts", action: "edit" }],
+      },
+    ]);
+    const secondGroup = registry.providerForClient("client-alpha")?.groups[0];
+
+    assert.equal(firstGroup, secondGroup);
+    assert.deepEqual(secondGroup?.resourceStates, [
+      { path: "/workspace/alpha/b.ts", action: "edit" },
+    ]);
+  });
+
   it("creates no providers when client mappings overlap", () => {
     const scm = new FakeScm();
     const registry = new ProviderRegistry(scm);

@@ -9,6 +9,8 @@ export type CommandTarget = {
   client: string;
   changelist: string;
   files: string[];
+  kind: "pending" | "shelved" | "untracked";
+  shelves: { changelist: string; files: string[] }[];
 };
 
 export function normalizeChange(change: string): string {
@@ -48,6 +50,23 @@ export function selectedCommandPaths(
   return editorPath ? [editorPath] : [];
 }
 
+export function shelvesForFiles(
+  opened: OpenedRef[],
+  files: string[],
+): { changelist: string; files: string[] }[] {
+  const grouped = new Map<string, string[]>();
+  for (const file of files) {
+    const changelist = changelistForOpenedFile(opened, file) ?? "default";
+    const list = grouped.get(changelist) ?? [];
+    list.push(file);
+    grouped.set(changelist, list);
+  }
+  return [...grouped.entries()].map(([changelist, groupedFiles]) => ({
+    changelist,
+    files: groupedFiles,
+  }));
+}
+
 export function resolveCommandTarget(input: {
   arg: unknown;
   extra?: unknown;
@@ -67,11 +86,16 @@ export function resolveCommandTarget(input: {
   const selected = collectSelectedPaths(input.arg, input.extra);
 
   if (groupId) {
+    const shelved = groupId.endsWith("-shelved");
+    const untracked = groupId === "untracked";
     const changelist = groupId.replace(/-shelved$/, "");
+    const files = groupFiles.length > 0 ? groupFiles : filesForChangelist(input.opened, changelist);
     return {
       client: input.clientName,
       changelist,
-      files: groupFiles.length > 0 ? groupFiles : filesForChangelist(input.opened, changelist),
+      files,
+      kind: shelved ? "shelved" : untracked ? "untracked" : "pending",
+      shelves: shelved || untracked ? [] : [{ changelist, files }],
     };
   }
 
@@ -82,13 +106,18 @@ export function resolveCommandTarget(input: {
       client: input.clientName,
       changelist,
       files: selected,
+      kind: "pending",
+      shelves: shelvesForFiles(input.opened, selected),
     };
   }
 
+  const files = filesForChangelist(input.opened, "default");
   return {
     client: input.clientName,
     changelist: "default",
-    files: filesForChangelist(input.opened, "default"),
+    files,
+    kind: "pending",
+    shelves: [{ changelist: "default", files }],
   };
 }
 
