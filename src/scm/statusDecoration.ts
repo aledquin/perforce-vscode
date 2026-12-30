@@ -51,6 +51,14 @@ export function statusDecoration(action: string): StatusDecoration | undefined {
         strikeThrough: false,
         propagate: true,
       };
+    case "dirty":
+      return {
+        letter: "M",
+        tooltip: "Modified, not opened",
+        color: "gitDecoration.modifiedResourceForeground",
+        strikeThrough: false,
+        propagate: true,
+      };
     case "move/add":
       return {
         letter: "R",

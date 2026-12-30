@@ -2,7 +2,7 @@ import type { P4Runner } from "../p4/p4Cli";
 import { isLocalFsPath } from "../p4/localPath";
 import { parseOpenedZtag, parsePendingChangesZtag, type OpenedFile } from "../p4/parseOpened";
 import { parseShelvedZtag } from "../p4/parseShelved";
-import { buildUntrackedArgs, parseUntrackedZtag } from "../p4/parseUntracked";
+import { buildUntrackedArgs, parseStatusZtag, type StatusFile } from "../p4/parseUntracked";
 import { parseZtagRecords } from "../p4/parseClients";
 import { providerClaimsPath, type ProviderAssignment } from "../discovery/assignProviders";
 import type { ChangelistSnapshot } from "../scm/providerRegistry";
@@ -22,7 +22,10 @@ export async function loadClientWorkspace(
   const warnings: string[] = [];
   const opened = await loadOpened(p4, assignment, warnings);
   const pending = await loadPending(p4, assignment, warnings);
-  const untracked = await loadUntracked(p4, assignment, explorerFolders, warnings);
+  const statusFiles = await loadUntracked(p4, assignment, explorerFolders, warnings);
+  const openedPaths = new Set(opened.map((file) => file.clientFile));
+  const visibleStatus = statusFiles.filter((file) => !openedPaths.has(file.path));
+  const untracked = visibleStatus.filter((file) => file.action === "untracked").map((file) => file.path);
 
   const byChange = new Map<string, OpenedFile[]>();
   byChange.set("default", []);
@@ -58,11 +61,11 @@ export async function loadClientWorkspace(
 
   await appendShelved(p4, assignment, changelists, warnings);
 
-  if (untracked.length > 0) {
+  if (visibleStatus.length > 0) {
     changelists.push({
       id: "untracked",
       description: "Untracked",
-      files: untracked.map((path) => ({ path, action: "untracked" })),
+      files: visibleStatus,
     });
   }
 
@@ -118,30 +121,30 @@ async function loadUntracked(
   assignment: ProviderAssignment,
   explorerFolders: string[],
   warnings: string[],
-): Promise<string[]> {
+): Promise<StatusFile[]> {
   const folders = assignment.mappedPaths.filter((mapped) =>
     explorerFolders.some(
       (folder) => mapped === folder || mapped.startsWith(`${folder}/`) || folder.startsWith(`${mapped}/`),
     ),
   );
-  const untracked: string[] = [];
+  const files: StatusFile[] = [];
   for (const folder of folders.length > 0 ? folders : assignment.mappedPaths) {
     try {
       const status = await p4.run(buildUntrackedArgs(folder), { client: assignment.clientName });
       if (status.code !== 0) {
         warnings.push(status.stderr.trim() || status.stdout.trim() || `p4 status failed for ${folder}`);
       }
-      for (const file of parseUntrackedZtag(status.stdout)) {
-        const localPath = await resolveLocalPath(p4, assignment.clientName, file);
-        if (localPath && providerClaimsPath(assignment, localPath)) {
-          untracked.push(localPath);
+      for (const file of parseStatusZtag(status.stdout)) {
+        const localPath = await resolveLocalPath(p4, assignment.clientName, file.path);
+        if (localPath && providerClaimsPath(assignment, localPath) && !files.some((item) => item.path === localPath)) {
+          files.push({ path: localPath, action: file.action });
         }
       }
     } catch (error) {
       warnings.push(error instanceof Error ? error.message : String(error));
     }
   }
-  return untracked;
+  return files;
 }
 
 async function appendShelved(

@@ -466,10 +466,13 @@ async function openSelected(
   const selected = commandFilePaths(args);
   const fromSelection = selected.length > 0 ? selected : selectedFilesFromArgs(args);
   const target = changelistTarget(args);
-  const files = fromSelection.length > 0 ? fromSelection : target?.files ?? [];
+  let files = fromSelection.length > 0 ? fromSelection : target?.files ?? [];
   const session = sessionForFile(files[0]) ?? (target ? sessions.get(target.client) : undefined);
+  if (action === "add" && target?.kind === "untracked" && fromSelection.length === 0 && session) {
+    files = session.untracked;
+  }
   if (!session || files.length === 0) {
-    showError("Select a file to open in Perforce.");
+    showError(action === "add" ? "Select an untracked file to add." : "Select a file to open in Perforce.");
     return;
   }
   for (const file of files) {
