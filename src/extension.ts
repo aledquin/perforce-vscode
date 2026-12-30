@@ -29,10 +29,10 @@ import {
   filesForChangelist,
   isGroupArg,
   resolveCommandTarget,
-  selectedCommandPaths,
   syncRootsForAssignment,
 } from "./services/commandTarget";
 import { collectSelectedPaths, commandFilePaths } from "./services/selection";
+import { buildShelveArgs } from "./services/shelveService";
 import { buildSyncArgs } from "./services/syncService";
 import { loadClientWorkspace } from "./services/workspaceService";
 import { PerforceFileDecorations } from "./scm/fileDecorations";
@@ -105,32 +105,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("perforce.delete", (...args: unknown[]) =>
       openSelected("delete", args),
     ),
-    vscode.commands.registerCommand("perforce.revert", (uri?: unknown, extra?: unknown) =>
-      revertSelected(uri, extra),
+    vscode.commands.registerCommand("perforce.revert", (...args: unknown[]) => revertSelected(args)),
+    vscode.commands.registerCommand("perforce.move", (...args: unknown[]) => moveSelected(args)),
+    vscode.commands.registerCommand("perforce.shelve", (...args: unknown[]) =>
+      shelveSelected(args, false),
     ),
-    vscode.commands.registerCommand("perforce.move", (uri?: unknown, extra?: unknown) =>
-      moveSelected(uri, extra),
+    vscode.commands.registerCommand("perforce.shelveAndRevert", (...args: unknown[]) =>
+      shelveSelected(args, true),
     ),
-    vscode.commands.registerCommand("perforce.shelve", (arg?: unknown, extra?: unknown) =>
-      shelveSelected(arg, extra, false),
-    ),
-    vscode.commands.registerCommand("perforce.shelveAndRevert", (arg?: unknown, extra?: unknown) =>
-      shelveSelected(arg, extra, true),
-    ),
-    vscode.commands.registerCommand("perforce.unshelve", (arg?: unknown) => unshelve(arg)),
-    vscode.commands.registerCommand("perforce.deleteShelf", (arg?: unknown) => deleteShelf(arg)),
-    vscode.commands.registerCommand("perforce.submit", (arg?: unknown) => submitNumbered(arg)),
+    vscode.commands.registerCommand("perforce.unshelve", (...args: unknown[]) => unshelve(args)),
+    vscode.commands.registerCommand("perforce.deleteShelf", (...args: unknown[]) => deleteShelf(args)),
+    vscode.commands.registerCommand("perforce.submit", (...args: unknown[]) => submitNumbered(args)),
     vscode.commands.registerCommand("perforce.submitDefault", (arg?: unknown) => submitDefault(arg)),
-    vscode.commands.registerCommand("perforce.editDescription", (arg?: unknown) => editDescription(arg)),
-    vscode.commands.registerCommand("perforce.deleteChangelist", (arg?: unknown) => deleteChangelist(arg)),
-    vscode.commands.registerCommand("perforce.resolveYours", (uri?: unknown, extra?: unknown) =>
-      resolveSelected("yours", uri, extra),
+    vscode.commands.registerCommand("perforce.editDescription", (...args: unknown[]) =>
+      editDescription(args),
     ),
-    vscode.commands.registerCommand("perforce.resolveTheirs", (uri?: unknown, extra?: unknown) =>
-      resolveSelected("theirs", uri, extra),
+    vscode.commands.registerCommand("perforce.deleteChangelist", (...args: unknown[]) =>
+      deleteChangelist(args),
     ),
-    vscode.commands.registerCommand("perforce.resolveMerge", (uri?: unknown, extra?: unknown) =>
-      resolveSelected("merge", uri, extra),
+    vscode.commands.registerCommand("perforce.resolveYours", (...args: unknown[]) =>
+      resolveSelected("yours", args),
+    ),
+    vscode.commands.registerCommand("perforce.resolveTheirs", (...args: unknown[]) =>
+      resolveSelected("theirs", args),
+    ),
+    vscode.commands.registerCommand("perforce.resolveMerge", (...args: unknown[]) =>
+      resolveSelected("merge", args),
     ),
     vscode.commands.registerCommand("perforce.diffRevision", () => diffRevision()),
     vscode.commands.registerCommand("perforce.resetAutoOpen", () => resetAutoOpen(context)),
@@ -326,15 +326,21 @@ async function ensureTrust(cwd: string): Promise<boolean> {
   return true;
 }
 
-async function createChangelist(sessionArg?: Session | unknown): Promise<string | undefined> {
+async function createChangelist(
+  sessionArg?: Session | unknown,
+  descriptionOverride?: string,
+): Promise<string | undefined> {
   const session =
     sessionArg && typeof sessionArg === "object" && "assignment" in sessionArg
       ? (sessionArg as Session)
       : sessionFromSourceControl(sessionArg) ?? sessionForGroup(sessionArg) ?? firstSession();
   if (!session) {
+    showError("No Perforce client is available to create a changelist.");
     return undefined;
   }
-  const description = await vscode.window.showInputBox({ prompt: "New changelist description" });
+  const description =
+    descriptionOverride ??
+    (await vscode.window.showInputBox({ prompt: "New changelist description" }));
   if (!description) {
     return undefined;
   }
@@ -356,8 +362,16 @@ async function syncOpenFolders(arg?: unknown): Promise<void> {
   try {
     const focused = sessionFromSourceControl(arg);
     const targets = focused ? [focused] : [...sessions.values()];
+    if (targets.length === 0) {
+      showError("No Perforce client is available to sync.");
+      return;
+    }
     for (const session of targets) {
       const roots = syncRootsForAssignment(session.assignment.mappedPaths, explorerFolders);
+      if (roots.length === 0) {
+        showError(`No open Explorer folder is mapped to ${session.assignment.clientName}.`);
+        continue;
+      }
       const args = buildSyncArgs(roots.map((root) => `${root}/...`));
       const result = await runP4(args, { client: session.assignment.clientName });
       output.appendLine(redactP4Text(result.stdout || result.stderr));
@@ -401,11 +415,13 @@ async function openDiff(args: unknown[]): Promise<void> {
 async function openShelvedDiff(args: unknown[]): Promise<void> {
   const file = commandFilePaths(args)[0];
   if (!file) {
+    showError("Select a shelved file to open changes.");
     return;
   }
   const uri = vscode.Uri.file(file);
   const session = sessionForFile(uri.fsPath);
   if (!session) {
+    showError(`No Perforce client mapping matched ${file}.`);
     return;
   }
   const choice = await vscode.window.showQuickPick(
@@ -447,14 +463,13 @@ async function openSelected(
   action: "add" | "edit" | "delete",
   args: unknown[],
 ): Promise<void> {
-  const uri = args[0];
-  const extra = args.length > 1 ? args.slice(1) : undefined;
   const selected = commandFilePaths(args);
-  const fromSelection = selected.length > 0 ? selected : selectedFiles(uri, extra);
-  const target = changelistTarget(uri, extra);
+  const fromSelection = selected.length > 0 ? selected : selectedFilesFromArgs(args);
+  const target = changelistTarget(args);
   const files = fromSelection.length > 0 ? fromSelection : target?.files ?? [];
   const session = sessionForFile(files[0]) ?? (target ? sessions.get(target.client) : undefined);
   if (!session || files.length === 0) {
+    showError("Select a file to open in Perforce.");
     return;
   }
   for (const file of files) {
@@ -477,22 +492,24 @@ async function openSelected(
     return;
   }
   try {
-    await openFiles(p4, session.assignment.clientName, action, files, changelist);
+    await openFiles(sessionP4(), session.assignment.clientName, action, files, changelist);
   } catch (error) {
     showError(error instanceof Error ? error.message : String(error));
   }
   await refreshActive();
 }
 
-async function revertSelected(uri?: unknown, extra?: unknown): Promise<void> {
-  const target = changelistTarget(uri);
+async function revertSelected(args: unknown[]): Promise<void> {
+  const target = changelistTarget(args);
   if (target?.kind === "shelved" || target?.kind === "untracked") {
+    showError("Revert applies to opened files in a pending changelist.");
     return;
   }
-  const files = selectedFiles(uri, extra);
+  const files = selectedFilesFromArgs(args);
   const revertPaths = files.length > 0 ? files : target?.files ?? [];
   const session = sessionForFile(revertPaths[0]) ?? (target ? sessions.get(target.client) : undefined);
   if (!session || revertPaths.length === 0) {
+    showError("Select opened files or a pending changelist to revert.");
     return;
   }
   if (vscode.workspace.getConfiguration("perforce").get("confirmRevert") !== false) {
@@ -506,17 +523,18 @@ async function revertSelected(uri?: unknown, extra?: unknown): Promise<void> {
     }
   }
   try {
-    await revertFiles(p4, session.assignment.clientName, revertPaths);
+    await revertFiles(sessionP4(), session.assignment.clientName, revertPaths);
   } catch (error) {
     showError(error instanceof Error ? error.message : String(error));
   }
   await refreshActive();
 }
 
-async function moveSelected(uri?: unknown, extra?: unknown): Promise<void> {
-  const files = selectedFiles(uri, extra);
+async function moveSelected(args: unknown[]): Promise<void> {
+  const files = selectedFilesFromArgs(args);
   const session = sessionForFile(files[0]);
   if (!session || files.length === 0) {
+    showError("Select opened files to move to another changelist.");
     return;
   }
   const changelist = await chooseChangelist(session);
@@ -524,41 +542,74 @@ async function moveSelected(uri?: unknown, extra?: unknown): Promise<void> {
     return;
   }
   try {
-    await moveFiles(p4, session.assignment.clientName, files, changelist);
+    await moveFiles(sessionP4(), session.assignment.clientName, files, changelist);
   } catch (error) {
     showError(error instanceof Error ? error.message : String(error));
   }
   await refreshActive();
 }
 
-async function shelveSelected(arg: unknown, extra: unknown, revertAfter: boolean): Promise<void> {
-  const selected = selectedFiles(arg, extra);
-  const target = changelistTarget(arg, extra);
+async function shelveSelected(args: unknown[], revertAfter: boolean): Promise<void> {
+  const selected = selectedFilesFromArgs(args);
+  const target = changelistTarget(args);
   if (!target || target.kind !== "pending") {
+    showError("Select a pending changelist or opened file to shelve.");
+    return;
+  }
+  const session = sessions.get(target.client);
+  if (!session) {
+    showError("No Perforce client is available to shelve.");
     return;
   }
   const files = selected.length > 0 ? selected : target.files;
+  if (files.length === 0) {
+    showError("There are no opened files to shelve.");
+    return;
+  }
   const shelves = selected.length > 0 ? target.shelves : [{ changelist: target.changelist, files }];
+  const reverted: string[] = [];
   for (const shelf of shelves) {
-    const args =
-      shelf.files.length > 0
-        ? ["shelve", "-c", shelf.changelist, ...shelf.files]
-        : ["shelve", "-c", shelf.changelist];
-    const result = await runP4(args, { client: target.client });
+    let changelist = shelf.changelist;
+    if (changelist === "default") {
+      const description = await vscode.window.showInputBox({
+        prompt: "Description for the changelist that will hold this shelf",
+      });
+      if (!description) {
+        return;
+      }
+      const created = await createChangelist(session, description);
+      if (!created) {
+        return;
+      }
+      try {
+        await moveFiles(sessionP4(), target.client, shelf.files, created);
+      } catch (error) {
+        showError(error instanceof Error ? error.message : String(error));
+        return;
+      }
+      changelist = created;
+    }
+    const result = await runP4(buildShelveArgs(changelist, shelf.files), { client: target.client });
     if (result.code !== 0) {
       showError(result.stderr || result.stdout);
       return;
     }
+    reverted.push(...shelf.files);
   }
-  if (revertAfter && files.length > 0) {
-    await revertFiles(p4, target.client, files);
+  if (revertAfter && reverted.length > 0) {
+    try {
+      await revertFiles(sessionP4(), target.client, reverted);
+    } catch (error) {
+      showError(error instanceof Error ? error.message : String(error));
+    }
   }
   await refreshActive();
 }
 
-async function unshelve(arg: unknown): Promise<void> {
-  const target = changelistTarget(arg);
+async function unshelve(args: unknown[]): Promise<void> {
+  const target = changelistTarget(args);
   if (!target || target.kind !== "shelved") {
+    showError("Select a shelved changelist to unshelve.");
     return;
   }
   const result = await runP4(["unshelve", "-s", target.changelist, "-c", target.changelist], {
@@ -570,9 +621,10 @@ async function unshelve(arg: unknown): Promise<void> {
   await refreshActive();
 }
 
-async function deleteShelf(arg: unknown): Promise<void> {
-  const target = changelistTarget(arg);
+async function deleteShelf(args: unknown[]): Promise<void> {
+  const target = changelistTarget(args);
   if (!target || target.kind !== "shelved") {
+    showError("Select a shelved changelist to delete.");
     return;
   }
   const choice = await vscode.window.showWarningMessage(
@@ -594,6 +646,7 @@ async function submitDefault(arg?: unknown): Promise<void> {
   const session = sessionFromSourceControl(arg) ?? firstSession();
   const handle = session ? registry.providerForClient(session.assignment.clientName) : undefined;
   if (!session || !handle) {
+    showError("No Perforce client is available to submit.");
     return;
   }
   const submitted = await submitChangelist(
@@ -607,15 +660,17 @@ async function submitDefault(arg?: unknown): Promise<void> {
   }
 }
 
-async function submitNumbered(arg: unknown): Promise<void> {
-  const target = changelistTarget(arg);
+async function submitNumbered(args: unknown[]): Promise<void> {
+  const target = changelistTarget(args);
   const session = target ? sessions.get(target.client) : undefined;
   if (!target || !session || target.kind !== "pending") {
+    showError("Select a pending changelist or opened file to submit.");
     return;
   }
   if (target.changelist === "default") {
     const handle = registry.providerForClient(session.assignment.clientName);
     if (!handle) {
+      showError("No Perforce client is available to submit.");
       return;
     }
     const submitted = await submitChangelist(
@@ -674,9 +729,14 @@ async function submitChangelist(
   return true;
 }
 
-async function editDescription(arg: unknown): Promise<void> {
-  const target = changelistTarget(arg);
-  if (!target || target.kind !== "pending" || target.changelist === "default") {
+async function editDescription(args: unknown[]): Promise<void> {
+  const target = changelistTarget(args);
+  if (!target || target.kind !== "pending") {
+    showError("Select a numbered changelist to edit its description.");
+    return;
+  }
+  if (target.changelist === "default") {
+    showError("The default changelist has no description to edit. Create a numbered changelist first.");
     return;
   }
   const spec = await runP4(["change", "-o", target.changelist], { client: target.client });
@@ -697,8 +757,8 @@ async function editDescription(arg: unknown): Promise<void> {
   await refreshActive();
 }
 
-async function deleteChangelist(arg: unknown): Promise<void> {
-  const target = changelistTarget(arg);
+async function deleteChangelist(args: unknown[]): Promise<void> {
+  const target = changelistTarget(args);
   if (!target || target.kind !== "pending" || target.changelist === "default" || target.files.length > 0) {
     showError("Only an empty numbered changelist can be deleted.");
     return;
@@ -710,10 +770,11 @@ async function deleteChangelist(arg: unknown): Promise<void> {
   await refreshActive();
 }
 
-async function resolveSelected(choice: ResolveChoice, uri?: unknown, extra?: unknown): Promise<void> {
-  const files = selectedFiles(uri, extra);
+async function resolveSelected(choice: ResolveChoice, args: unknown[]): Promise<void> {
+  const files = selectedFilesFromArgs(args);
   const session = sessionForFile(files[0]);
   if (!session || files.length === 0) {
+    showError("Select unresolved files to resolve.");
     return;
   }
   const result = await runP4(resolveArgs(choice, files), { client: session.assignment.clientName });
@@ -726,6 +787,7 @@ async function resolveSelected(choice: ResolveChoice, uri?: unknown, extra?: unk
 async function diffRevision(): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
+    showError("Open a file to diff against a depot revision.");
     return;
   }
   const revision = await vscode.window.showInputBox({ prompt: "Depot revision, for example #3 or @1842" });
@@ -734,11 +796,16 @@ async function diffRevision(): Promise<void> {
   }
   const session = sessionForFile(editor.document.uri.fsPath);
   if (!session) {
+    showError(`No Perforce client mapping matched ${editor.document.uri.fsPath}.`);
     return;
   }
   const printed = await runP4(["print", "-q", `${editor.document.uri.fsPath}${revision}`], {
     client: session.assignment.clientName,
   });
+  if (printed.code !== 0) {
+    showError(printed.stderr || printed.stdout || "Could not print that depot revision.");
+    return;
+  }
   const doc = await vscode.workspace.openTextDocument({
     content: printed.stdout,
     language: editor.document.languageId,
@@ -782,7 +849,7 @@ async function maybeAutoOpen(
     }
   }
   if (choice === "Yes" || choice === "yes") {
-    await openFiles(p4, session.assignment.clientName, "edit", [document.uri.fsPath], changelist);
+    await openFiles(sessionP4(), session.assignment.clientName, "edit", [document.uri.fsPath], changelist);
     await refreshActive();
   }
 }
@@ -796,7 +863,7 @@ async function maybeAutoOpenCreated(files: readonly vscode.Uri[]): Promise<void>
     if (!session) {
       continue;
     }
-    await openFiles(p4, session.assignment.clientName, "add", [file.fsPath], "default");
+    await openFiles(sessionP4(), session.assignment.clientName, "add", [file.fsPath], "default");
   }
   await refreshActive();
 }
@@ -810,7 +877,7 @@ async function maybeAutoOpenDeleted(files: readonly vscode.Uri[]): Promise<void>
     if (!session) {
       continue;
     }
-    await openFiles(p4, session.assignment.clientName, "delete", [file.fsPath], "default");
+    await openFiles(sessionP4(), session.assignment.clientName, "delete", [file.fsPath], "default");
   }
   await refreshActive();
 }
@@ -954,9 +1021,16 @@ async function runP4(args: string[], options?: P4RunOptions): Promise<P4Result> 
   return result;
 }
 
-function selectedFiles(uri?: unknown, extra?: unknown): string[] {
+function selectedFilesFromArgs(args: unknown[]): string[] {
+  const collected = commandFilePaths(args);
+  if (collected.length > 0) {
+    return collected;
+  }
+  if (isGroupArg(args[0])) {
+    return [];
+  }
   const editor = vscode.window.activeTextEditor;
-  return selectedCommandPaths(uri, extra, editor?.document.uri.fsPath);
+  return editor?.document.uri.fsPath ? [editor.document.uri.fsPath] : [];
 }
 
 function sessionForFile(filePath: string | undefined): Session | undefined {
@@ -994,8 +1068,10 @@ function firstSession(): Session | undefined {
   return sessions.values().next().value;
 }
 
-function changelistTarget(arg: unknown, extra?: unknown): ReturnType<typeof resolveCommandTarget> {
-  const selected = collectSelectedPaths(arg, extra);
+function changelistTarget(args: unknown[]): ReturnType<typeof resolveCommandTarget> {
+  const arg = args[0];
+  const extra = args.length > 1 ? args.slice(1) : undefined;
+  const selected = commandFilePaths(args);
   const groupFiles =
     arg && typeof arg === "object" && "resourceStates" in arg
       ? ((arg as { resourceStates: { resourceUri?: { fsPath?: string } }[] }).resourceStates ?? [])
