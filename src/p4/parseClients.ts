@@ -20,10 +20,15 @@ export function parseZtagClients(stdout: string): ClientMapping[] {
     const roots = [root, ...altRoots]
       .map(normalizeFsPath)
       .filter((value, index, all) => all.indexOf(value) === index);
+    const view = [
+      ...(record.View ?? []),
+      ...numberedValues(record, "View"),
+    ].filter((value, index, all) => value.length > 0 && all.indexOf(value) === index);
     clients.push({
       name,
       roots,
       host,
+      ...(view.length > 0 ? { view } : {}),
     });
   }
 
@@ -74,4 +79,16 @@ function firstValue(record: ZtagRecord, key: string): string | undefined {
     return undefined;
   }
   return values[0];
+}
+
+function numberedValues(record: ZtagRecord, prefix: string): string[] {
+  const values: string[] = [];
+  for (let index = 0; ; index += 1) {
+    const entry = record[`${prefix}${index}`]?.[0];
+    if (entry === undefined) {
+      break;
+    }
+    values.push(entry);
+  }
+  return values;
 }

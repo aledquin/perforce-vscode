@@ -24,13 +24,36 @@ class VscodeResourceGroup implements ResourceGroupHandle {
   }
 
   set resourceStates(states: { path: string; action: string }[]) {
-    this.group.resourceStates = states.map((state) => ({
-      resourceUri: vscode.Uri.file(state.path),
-      contextValue: state.action,
-      decorations: {
-        tooltip: state.action,
-      },
-    }));
+    this.group.resourceStates = states.map((state) => {
+      const unresolved = state.action.endsWith("-unresolved");
+      const action = unresolved ? state.action.replace(/-unresolved$/, "") : state.action;
+      return {
+        resourceUri: vscode.Uri.file(state.path),
+        contextValue: unresolved ? "unresolved" : action,
+        command:
+          action === "untracked"
+            ? {
+                command: "vscode.open",
+                title: "Open",
+                arguments: [vscode.Uri.file(state.path)],
+              }
+            : action === "shelved"
+              ? {
+                  command: "perforce.openShelvedDiff",
+                  title: "Open Shelved Changes",
+                  arguments: [vscode.Uri.file(state.path)],
+                }
+              : {
+                  command: "perforce.openDiff",
+                  title: "Open Changes",
+                  arguments: [vscode.Uri.file(state.path)],
+                },
+        decorations: {
+          tooltip: unresolved ? `${action} unresolved` : action,
+          strikeThrough: action === "delete",
+        },
+      };
+    });
   }
 
   dispose(): void {
@@ -40,8 +63,21 @@ class VscodeResourceGroup implements ResourceGroupHandle {
 
 class VscodeSourceControl implements SourceControlHandle {
   readonly groups: ResourceGroupHandle[] = [];
+  readonly sourceControl: vscode.SourceControl;
 
-  constructor(private readonly sourceControl: vscode.SourceControl) {}
+  constructor(sourceControl: vscode.SourceControl) {
+    this.sourceControl = sourceControl;
+    this.sourceControl.inputBox.placeholder = "Description (Ctrl+Enter to submit on default)";
+    this.sourceControl.acceptInputCommand = {
+      command: "perforce.submitDefault",
+      title: "Submit",
+      arguments: [this.sourceControl],
+    };
+    this.sourceControl.quickDiffProvider = {
+      provideOriginalResource: (uri) =>
+        uri.scheme === "file" ? uri.with({ scheme: "p4-have", query: uri.fsPath }) : undefined,
+    };
+  }
 
   get id(): string {
     return this.sourceControl.id;
@@ -83,4 +119,14 @@ export function createVscodeScmApi(): ScmApi {
       return new VscodeSourceControl(sourceControl);
     },
   };
+}
+
+export function sourceControlInput(handle: SourceControlHandle): string {
+  return handle instanceof VscodeSourceControl ? handle.sourceControl.inputBox.value : "";
+}
+
+export function clearSourceControlInput(handle: SourceControlHandle): void {
+  if (handle instanceof VscodeSourceControl) {
+    handle.sourceControl.inputBox.value = "";
+  }
 }

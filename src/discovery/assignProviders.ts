@@ -17,6 +17,7 @@ export type ClientMapping = {
   /** Client Root plus any AltRoots, as absolute filesystem paths. */
   roots: string[];
   host?: string;
+  view?: string[];
 };
 
 export type ProviderAssignment = {
@@ -50,7 +51,9 @@ export function assignProviders(
 
   for (const client of clients) {
     const mappedPaths = collapseNestedPaths(
-      claimedPathsForClient(folders, client.roots),
+      claimedPathsForClient(folders, client.roots).flatMap((claimed) =>
+        applyClientView(claimed, client),
+      ),
     );
     if (mappedPaths.length === 0) {
       continue;
@@ -102,6 +105,63 @@ function claimedPathsForClient(
   }
 
   return uniqueSorted(claimed);
+}
+
+function applyClientView(claimed: string, client: ClientMapping): string[] {
+  const view = client.view?.filter((line) => line.trim().length > 0) ?? [];
+  if (view.length === 0) {
+    return [claimed];
+  }
+
+  const includes: string[] = [];
+  const excludes: string[] = [];
+  for (const line of view) {
+    const trimmed = line.trim();
+    const excluded = trimmed.startsWith("-");
+    const body = trimmed.replace(/^[-+]/, "").trim();
+    const clientSide = body.split(/\s+/)[1];
+    if (!clientSide) {
+      continue;
+    }
+    for (const root of client.roots) {
+      const local = clientPathToLocal(client.name, root, clientSide);
+      if (local) {
+        (excluded ? excludes : includes).push(local);
+      }
+    }
+  }
+
+  const includeRoots = includes.length > 0 ? includes : client.roots;
+  const mapped: string[] = [];
+  for (const include of includeRoots) {
+    if (isEqualOrInside(claimed, include)) {
+      mapped.push(claimed);
+    } else if (isEqualOrInside(include, claimed)) {
+      mapped.push(include);
+    }
+  }
+  return uniqueSorted(mapped).filter(
+    (path) => !excludes.some((exclude) => isEqualOrInside(path, exclude)),
+  );
+}
+
+function clientPathToLocal(
+  clientName: string,
+  clientRoot: string,
+  clientSide: string,
+): string | undefined {
+  const prefix = `//${clientName}`;
+  if (clientSide === `${prefix}/...` || clientSide === prefix) {
+    return clientRoot;
+  }
+  if (!clientSide.startsWith(`${prefix}/`)) {
+    return undefined;
+  }
+  let relative = clientSide.slice(prefix.length + 1);
+  if (relative.endsWith("/...")) {
+    relative = relative.slice(0, -4);
+  }
+  return relative ? normalizeFsPath(`${clientRoot}/${relative}`) : clientRoot;
 }
 
 function collapseNestedPaths(paths: string[]): string[] {
