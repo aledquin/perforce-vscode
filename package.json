@@ -79,6 +79,7 @@
     },
     "commands": [
       { "command": "perforce.refresh", "title": "Refresh", "category": "Perforce", "icon": "$(refresh)" },
+      { "command": "perforce.showOutput", "title": "Show Output", "category": "Perforce" },
       { "command": "perforce.login", "title": "Login", "category": "Perforce" },
       {
         "command": "perforce.createChangelist",

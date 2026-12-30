@@ -61,6 +61,7 @@ export class P4Cli implements P4Runner {
       let stderr = "";
       const timer = setTimeout(() => {
         child.kill("SIGTERM");
+        this.log?.(`> timed out after ${this.timeoutMs}ms`);
         reject(new Error(`p4 ${argv.join(" ")} timed out`));
       }, this.timeoutMs);
 
@@ -74,11 +75,16 @@ export class P4Cli implements P4Runner {
       });
       child.on("error", (error) => {
         clearTimeout(timer);
+        this.log?.(redactP4Text(error.message));
         reject(error);
       });
       child.on("close", (code) => {
         clearTimeout(timer);
-        resolve({ stdout, stderr: redactP4Text(stderr), code: code ?? 1 });
+        const result = { stdout, stderr: redactP4Text(stderr), code: code ?? 1 };
+        for (const line of formatP4Result(result)) {
+          this.log?.(line);
+        }
+        resolve(result);
       });
 
       if (options?.stdin !== undefined) {
@@ -90,7 +96,26 @@ export class P4Cli implements P4Runner {
 }
 
 export function formatP4Log(args: string[], _options?: { stdin?: string }): string {
-  return ["p4", ...args].join(" ");
+  return ["> p4", ...args.map(quoteP4Arg)].join(" ");
+}
+
+export function formatP4Result(result: P4Result): string[] {
+  const lines = [`> exit ${result.code}`];
+  if (result.code === 0) {
+    return lines;
+  }
+  const stderr = redactP4Text(result.stderr).trim();
+  if (stderr) {
+    lines.push(...stderr.split(/\r?\n/));
+  }
+  return lines;
+}
+
+function quoteP4Arg(arg: string): string {
+  if (arg.length > 0 && /^[A-Za-z0-9_./:@%+=,-]+$/.test(arg)) {
+    return arg;
+  }
+  return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
 export function redactP4Text(text: string): string {
