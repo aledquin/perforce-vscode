@@ -15,6 +15,7 @@ Repo root: `/workspace` on this checkout. Runtime entry is `src/extension.ts`, c
 | Which commands and menus exist? | `package.json` `contributes` |
 | How does refresh connect and load? | `src/extension.ts` `refreshNow` |
 | What is the product plan? | `docs/perforce-scm-panel-plan.md` |
+| What decided work is done or still open? | `docs/perforce-scm-checklist.md` |
 | How do I run tests or package? | `package.json` scripts, `README.md` |
 
 ## Layers

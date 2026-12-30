@@ -1,6 +1,6 @@
 ---
 name: perforce-scm-guide
-description: Orient on the Perforce Source Control extension. Use when asked where code lives, which approach the extension uses, or how tests cover a behavior.
+description: Orient on the Perforce Source Control extension. Use when asked where code lives, which approach the extension uses, how tests cover a behavior, or what decided work remains.
 ---
 
 # Perforce SCM guide
@@ -15,14 +15,16 @@ Use this skill to explain the repository. Do not start from memory of an earlier
 4. Name the tests that cover it, and the gap if none do, using the tests skill.
 5. If asked what is untested, run the gap procedure in the tests skill. Do not equate a passing `npm test` with coverage.
 6. If the question is about a change, say which tests would fail and which behavior is still only checked by hand.
+7. If asked what is done, what remains, or to update progress, use the checklist skill and `docs/perforce-scm-checklist.md`.
 
 ## Read order
 
 1. `.cursor/skills/perforce-scm-map/SKILL.md`
 2. `.cursor/skills/perforce-scm-approach/SKILL.md`
 3. `.cursor/skills/perforce-scm-tests/SKILL.md`
-4. The source and test files those skills name
-5. `docs/perforce-scm-panel-plan.md` only when the question is about intended product scope
+4. `.cursor/skills/perforce-scm-checklist/SKILL.md` and `docs/perforce-scm-checklist.md` when the question is about decided work, remaining tasks, or progress
+5. The source and test files those skills name
+6. `docs/perforce-scm-panel-plan.md` only when the question is about intended product scope
 
 ## Rules
 
