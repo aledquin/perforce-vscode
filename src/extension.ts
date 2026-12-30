@@ -96,14 +96,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("perforce.openShelvedDiff", (...args: unknown[]) =>
       openShelvedDiff(args),
     ),
-    vscode.commands.registerCommand("perforce.add", (uri?: unknown, extra?: unknown) =>
-      openSelected("add", uri, extra),
+    vscode.commands.registerCommand("perforce.add", (...args: unknown[]) =>
+      openSelected("add", args),
     ),
-    vscode.commands.registerCommand("perforce.edit", (uri?: unknown, extra?: unknown) =>
-      openSelected("edit", uri, extra),
+    vscode.commands.registerCommand("perforce.edit", (...args: unknown[]) =>
+      openSelected("edit", args),
     ),
-    vscode.commands.registerCommand("perforce.delete", (uri?: unknown, extra?: unknown) =>
-      openSelected("delete", uri, extra),
+    vscode.commands.registerCommand("perforce.delete", (...args: unknown[]) =>
+      openSelected("delete", args),
     ),
     vscode.commands.registerCommand("perforce.revert", (uri?: unknown, extra?: unknown) =>
       revertSelected(uri, extra),
@@ -445,18 +445,20 @@ async function openShelvedDiff(args: unknown[]): Promise<void> {
 
 async function openSelected(
   action: "add" | "edit" | "delete",
-  uri?: unknown,
-  extra?: unknown,
+  args: unknown[],
 ): Promise<void> {
-  const selected = selectedFiles(uri, extra);
+  const uri = args[0];
+  const extra = args.length > 1 ? args.slice(1) : undefined;
+  const selected = commandFilePaths(args);
+  const fromSelection = selected.length > 0 ? selected : selectedFiles(uri, extra);
   const target = changelistTarget(uri, extra);
-  const files = selected.length > 0 ? selected : target?.files ?? [];
+  const files = fromSelection.length > 0 ? fromSelection : target?.files ?? [];
   const session = sessionForFile(files[0]) ?? (target ? sessions.get(target.client) : undefined);
   if (!session || files.length === 0) {
     return;
   }
   for (const file of files) {
-    const state = await readFileState(p4, session.assignment.clientName, file);
+    const state = await readFileState(sessionP4(), session.assignment.clientName, file);
     if (state === "unknown") {
       showError(`Could not read Perforce state for ${file}.`);
       return;
@@ -755,7 +757,7 @@ async function maybeAutoOpen(
   if (!session) {
     return;
   }
-  const state = await readFileState(p4, session.assignment.clientName, document.uri.fsPath);
+  const state = await readFileState(sessionP4(), session.assignment.clientName, document.uri.fsPath);
   if (state !== "depot") {
     return;
   }
@@ -916,6 +918,10 @@ async function updateFileContexts(): Promise<void> {
   await vscode.commands.executeCommand("setContext", "perforce.openedFiles", opened);
   await vscode.commands.executeCommand("setContext", "perforce.unresolvedFiles", unresolved);
   await vscode.commands.executeCommand("setContext", "perforce.untrackedFiles", untracked);
+}
+
+function sessionP4(): { run(args: string[], options?: P4RunOptions): Promise<P4Result> } {
+  return { run: (args, options) => runP4(args, options) };
 }
 
 async function runP4(args: string[], options?: P4RunOptions): Promise<P4Result> {
