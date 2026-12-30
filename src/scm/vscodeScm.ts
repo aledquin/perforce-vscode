@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { realFsPath } from "../discovery/realPath";
 import type {
   ResourceGroupHandle,
   ScmApi,
@@ -104,10 +105,13 @@ class VscodeSourceControl implements SourceControlHandle {
       arguments: [this.sourceControl],
     };
     this.sourceControl.quickDiffProvider = {
-      provideOriginalResource: (uri) =>
-        uri.scheme === "file"
-          ? vscode.Uri.from({ scheme: "p4-have", path: uri.fsPath, query: uri.fsPath })
-          : undefined,
+      provideOriginalResource: (uri) => {
+        if (uri.scheme !== "file") {
+          return undefined;
+        }
+        const resolved = realFsPath(uri.fsPath);
+        return vscode.Uri.from({ scheme: "p4-have", path: resolved, query: resolved });
+      },
     };
   }
 

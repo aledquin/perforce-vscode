@@ -24,6 +24,7 @@ Repo root: `/workspace` on this checkout. Runtime entry is `src/extension.ts`, c
 | File | Owns |
 | --- | --- |
 | `src/discovery/paths.ts` | Path normalize, inside, overlap |
+| `src/discovery/realPath.ts` | Resolve a symlink path to the real client path, and name the workspace path VS Code shows |
 | `src/discovery/discoverClients.ts` | `p4 clients`, host match |
 | `src/discovery/assignProviders.ts` | Explorer folders to one provider per client; refuse overlap |
 

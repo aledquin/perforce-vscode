@@ -1,3 +1,4 @@
+import { realFsPath } from "../discovery/realPath";
 import { collectSelectedPaths } from "./selection";
 
 export type OpenedRef = {
@@ -82,8 +83,9 @@ export function resolveCommandTarget(input: {
       ? ((input.arg as { resourceStates: { resourceUri?: { fsPath?: string } }[] }).resourceStates ?? [])
           .map((state) => state.resourceUri?.fsPath)
           .filter((file): file is string => Boolean(file))
+          .map((file) => realFsPath(file))
       : [];
-  const selected = collectSelectedPaths(input.arg, input.extra);
+  const selected = collectSelectedPaths(input.arg, input.extra).map((file) => realFsPath(file));
 
   if (groupId) {
     const shelved = groupId.endsWith("-shelved");

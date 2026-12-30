@@ -3,6 +3,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { assignProviders, type ProviderAssignment } from "./discovery/assignProviders";
 import { isEqualOrInside } from "./discovery/paths";
+import { realFsPath, workspaceVisiblePaths, type WorkspaceFolderAlias } from "./discovery/realPath";
 import { discoverClients } from "./discovery/discoverClients";
 import { HaveCache } from "./p4/haveCache";
 import { havePrintTargets, isMissingHave } from "./p4/havePrint";
@@ -34,7 +35,7 @@ import {
   resolveCommandTarget,
   syncRootsForAssignment,
 } from "./services/commandTarget";
-import { collectSelectedPaths, commandFilePaths } from "./services/selection";
+import { commandFilePaths } from "./services/selection";
 import { buildShelveArgs } from "./services/shelveService";
 import { buildSyncArgs } from "./services/syncService";
 import { loadClientWorkspace } from "./services/workspaceService";
@@ -62,6 +63,7 @@ const sessions = new Map<string, Session>();
 const descriptionEditors = new Map<string, { client: string; changelist: string }>();
 const haveCache = new HaveCache();
 let explorerFolders: string[] = [];
+let workspaceAliases: WorkspaceFolderAlias[] = [];
 let retryingLogin = false;
 let refreshQueue: Promise<void> = Promise.resolve();
 let decorations: PerforceFileDecorations;
@@ -190,6 +192,7 @@ async function refresh(context: vscode.ExtensionContext): Promise<void> {
 
 async function refreshNow(context: vscode.ExtensionContext): Promise<void> {
   explorerFolders = realExplorerPaths();
+  workspaceAliases = workspaceFolderAliases();
   haveCache.clear();
   if (explorerFolders.length === 0) {
     registry.sync({ ok: true, assignments: [] });
@@ -422,7 +425,7 @@ async function syncOpenFolders(arg?: unknown): Promise<void> {
 }
 
 async function openDiff(args: unknown[]): Promise<void> {
-  const files = commandFilePaths(args);
+  const files = clientPaths(commandFilePaths(args));
   if (files.length === 0) {
     showError("Select a file to open changes.");
     return;
@@ -449,7 +452,8 @@ async function openDiff(args: unknown[]): Promise<void> {
 }
 
 async function openShelvedDiff(args: unknown[]): Promise<void> {
-  const file = commandFilePaths(args)[0];
+  const selected = commandFilePaths(args)[0];
+  const file = selected ? realFsPath(selected) : undefined;
   if (!file) {
     showError("Select a shelved file to open changes.");
     return;
@@ -499,7 +503,7 @@ async function openSelected(
   action: "add" | "edit" | "delete",
   args: unknown[],
 ): Promise<void> {
-  const selected = commandFilePaths(args);
+  const selected = clientPaths(commandFilePaths(args));
   const fromSelection = selected.length > 0 ? selected : selectedFilesFromArgs(args);
   const target = changelistTarget(args);
   let files = fromSelection.length > 0 ? fromSelection : target?.files ?? [];
@@ -546,7 +550,7 @@ async function revertSelected(args: unknown[]): Promise<void> {
     return;
   }
   const files = selectedFilesFromArgs(args);
-  const revertPaths = files.length > 0 ? files : target?.files ?? [];
+  const revertPaths = clientPaths(files.length > 0 ? files : target?.files ?? []);
   const session = sessionForFile(revertPaths[0]) ?? (target ? sessions.get(target.client) : undefined);
   if (!session || revertPaths.length === 0) {
     showError("Select opened files or a pending changelist to revert.");
@@ -863,12 +867,13 @@ async function diffRevision(): Promise<void> {
   if (!revision) {
     return;
   }
-  const session = sessionForFile(editor.document.uri.fsPath);
+  const filePath = realFsPath(editor.document.uri.fsPath);
+  const session = sessionForFile(filePath);
   if (!session) {
     showError(`No Perforce client mapping matched ${editor.document.uri.fsPath}.`);
     return;
   }
-  const printed = await runP4(["print", "-q", `${editor.document.uri.fsPath}${revision}`], {
+  const printed = await runP4(["print", "-q", `${filePath}${revision}`], {
     client: session.assignment.clientName,
   });
   if (printed.code !== 0) {
@@ -889,11 +894,12 @@ async function maybeAutoOpen(
   if (document.uri.scheme !== "file") {
     return;
   }
-  const session = sessionForFile(document.uri.fsPath);
+  const filePath = realFsPath(document.uri.fsPath);
+  const session = sessionForFile(filePath);
   if (!session) {
     return;
   }
-  const state = await readFileState(sessionP4(), session.assignment.clientName, document.uri.fsPath);
+  const state = await readFileState(sessionP4(), session.assignment.clientName, filePath);
   if (state !== "depot") {
     return;
   }
@@ -918,7 +924,7 @@ async function maybeAutoOpen(
     }
   }
   if (choice === "Yes" || choice === "yes") {
-    await openFiles(sessionP4(), session.assignment.clientName, "edit", [document.uri.fsPath], changelist);
+    await openFiles(sessionP4(), session.assignment.clientName, "edit", [filePath], changelist);
     await refreshActive();
   }
 }
@@ -943,12 +949,13 @@ async function openCreatedOrDeleted(
 ): Promise<void> {
   const byClient = new Map<string, string[]>();
   for (const file of files) {
-    const session = sessionForFile(file.fsPath);
+    const filePath = realFsPath(file.fsPath);
+    const session = sessionForFile(filePath);
     if (!session) {
       continue;
     }
     const list = byClient.get(session.assignment.clientName) ?? [];
-    list.push(file.fsPath);
+    list.push(filePath);
     byClient.set(session.assignment.clientName, list);
   }
   await Promise.all(
@@ -991,10 +998,12 @@ async function chooseChangelist(session: Session): Promise<string | undefined> {
 }
 
 function haveUriFor(filePath: string): vscode.Uri {
-  return vscode.Uri.from({ scheme: "p4-have", path: filePath, query: filePath });
+  const resolved = realFsPath(filePath);
+  return vscode.Uri.from({ scheme: "p4-have", path: resolved, query: resolved });
 }
 
 async function haveContent(filePath: string): Promise<string> {
+  filePath = realFsPath(filePath);
   const session = sessionForFile(filePath);
   if (!session) {
     return "";
@@ -1020,13 +1029,14 @@ async function haveContent(filePath: string): Promise<string> {
 
 async function shelvedContent(uri: vscode.Uri): Promise<string> {
   const changelistId = uri.path.replace(/^\//, "");
+  const query = uri.query.startsWith("//") ? uri.query : realFsPath(uri.query);
   const session =
-    sessionForShelved(changelistId, uri.query) ?? sessionForFile(uri.query) ?? firstSession();
+    sessionForShelved(changelistId, query) ?? sessionForFile(query) ?? firstSession();
   if (!session) {
     return "";
   }
   const changelist = uri.path.replace(/^\//, "");
-  const printed = await runP4(["print", "-q", `${uri.query}@=${changelist}`], {
+  const printed = await runP4(["print", "-q", `${query}@=${changelist}`], {
     client: session.assignment.clientName,
   });
   return printed.stdout;
@@ -1039,7 +1049,12 @@ async function changelistDescription(client: string, changelist: string): Promis
 
 function decorationEntries(): { path: string; action: string }[] {
   return [...sessions.values()].flatMap((session) =>
-    decorationEntriesFromChangelists(session.changelists),
+    decorationEntriesFromChangelists(session.changelists).flatMap((entry) =>
+      workspaceVisiblePaths(entry.path, workspaceAliases).map((visible) => ({
+        path: visible,
+        action: entry.action,
+      })),
+    ),
   );
 }
 
@@ -1049,13 +1064,17 @@ async function updateFileContexts(): Promise<void> {
   const untracked: Record<string, boolean> = {};
   for (const session of sessions.values()) {
     for (const file of session.opened) {
-      opened[file.path] = true;
-      if (file.unresolved) {
-        unresolved[file.path] = true;
+      for (const visible of workspaceVisiblePaths(file.path, workspaceAliases)) {
+        opened[visible] = true;
+        if (file.unresolved) {
+          unresolved[visible] = true;
+        }
       }
     }
     for (const file of session.untracked) {
-      untracked[file] = true;
+      for (const visible of workspaceVisiblePaths(file, workspaceAliases)) {
+        untracked[visible] = true;
+      }
     }
   }
   await vscode.commands.executeCommand("setContext", "perforce.openedFiles", opened);
@@ -1100,24 +1119,29 @@ async function runP4(args: string[], options?: P4RunOptions): Promise<P4Result> 
 function selectedFilesFromArgs(args: unknown[]): string[] {
   const collected = commandFilePaths(args);
   if (collected.length > 0) {
-    return collected;
+    return clientPaths(collected);
   }
   if (isGroupArg(args[0])) {
     return [];
   }
   const editor = vscode.window.activeTextEditor;
-  return editor?.document.uri.fsPath ? [editor.document.uri.fsPath] : [];
+  return editor?.document.uri.fsPath ? [realFsPath(editor.document.uri.fsPath)] : [];
+}
+
+function clientPaths(files: string[]): string[] {
+  return [...new Set(files.map((file) => realFsPath(file)))];
 }
 
 function sessionForFile(filePath: string | undefined): Session | undefined {
   if (!filePath) {
     return undefined;
   }
+  const resolved = realFsPath(filePath);
   for (const session of sessions.values()) {
-    if (session.assignment.mappedPaths.some((mapped) => isEqualOrInside(filePath, mapped))) {
+    if (session.assignment.mappedPaths.some((mapped) => isEqualOrInside(resolved, mapped))) {
       return session;
     }
-    if (session.opened.some((file) => file.path === filePath)) {
+    if (session.opened.some((file) => file.path === resolved)) {
       return session;
     }
   }
@@ -1132,8 +1156,9 @@ function sessionFromSourceControl(arg: unknown): Session | undefined {
   if (!root) {
     return undefined;
   }
+  const resolved = realFsPath(root);
   for (const session of sessions.values()) {
-    if (session.assignment.rootUriPath === root) {
+    if (session.assignment.rootUriPath === resolved || session.assignment.rootUriPath === root) {
       return session;
     }
   }
@@ -1147,26 +1172,40 @@ function firstSession(): Session | undefined {
 function changelistTarget(args: unknown[]): ReturnType<typeof resolveCommandTarget> {
   const arg = args[0];
   const extra = args.length > 1 ? args.slice(1) : undefined;
-  const selected = commandFilePaths(args);
+  const selected = clientPaths(commandFilePaths(args));
   const groupFiles =
     arg && typeof arg === "object" && "resourceStates" in arg
-      ? ((arg as { resourceStates: { resourceUri?: { fsPath?: string } }[] }).resourceStates ?? [])
-          .map((state) => state.resourceUri?.fsPath)
-          .filter((file): file is string => Boolean(file))
+      ? clientPaths(
+          ((arg as { resourceStates: { resourceUri?: { fsPath?: string } }[] }).resourceStates ?? [])
+            .map((state) => state.resourceUri?.fsPath)
+            .filter((file): file is string => Boolean(file)),
+        )
       : [];
+  const filePath = selected[0] ?? groupFiles[0];
   const session =
-    sessionForFile(selected[0] ?? groupFiles[0]) ??
+    sessionForFile(filePath) ??
     sessionForGroup(arg) ??
-    firstSession();
+    (filePath ? undefined : firstSession());
   if (!session) {
     return undefined;
   }
-  return resolveCommandTarget({
+  const target = resolveCommandTarget({
     arg,
     extra,
     clientName: session.assignment.clientName,
     opened: session.opened,
   });
+  if (!target) {
+    return undefined;
+  }
+  return {
+    ...target,
+    files: clientPaths(target.files),
+    shelves: target.shelves.map((shelf) => ({
+      changelist: shelf.changelist,
+      files: clientPaths(shelf.files),
+    })),
+  };
 }
 
 function sessionForGroup(arg: unknown): Session | undefined {
@@ -1220,13 +1259,14 @@ async function depotFileFor(session: Session, filePath: string): Promise<string>
 }
 
 function realExplorerPaths(): string[] {
-  return (vscode.workspace.workspaceFolders ?? []).map((folder) => {
-    try {
-      return fs.realpathSync(folder.uri.fsPath);
-    } catch {
-      return folder.uri.fsPath;
-    }
-  });
+  return (vscode.workspace.workspaceFolders ?? []).map((folder) => realFsPath(folder.uri.fsPath));
+}
+
+function workspaceFolderAliases(): WorkspaceFolderAlias[] {
+  return (vscode.workspace.workspaceFolders ?? []).map((folder) => ({
+    visiblePath: folder.uri.fsPath,
+    realPath: realFsPath(folder.uri.fsPath),
+  }));
 }
 
 function readP4Config(startDir: string): string | undefined {
