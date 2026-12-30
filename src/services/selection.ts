@@ -4,7 +4,10 @@ type PathLike = {
 };
 
 export function collectSelectedPaths(primary?: unknown, extra?: unknown): string[] {
-  const selected = Array.isArray(extra) && extra.length > 0 ? extra : primary ? [primary] : [];
+  const selected = [
+    ...(primary !== undefined ? [primary] : []),
+    ...(Array.isArray(extra) ? extra : extra !== undefined ? [extra] : []),
+  ];
   const paths: string[] = [];
   for (const item of selected) {
     const path = pathFromUnknown(item);
