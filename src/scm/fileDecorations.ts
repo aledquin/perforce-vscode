@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { realFsPath } from "../discovery/realPath";
 import { statusDecoration } from "./statusDecoration";
 
 export class PerforceFileDecorations implements vscode.FileDecorationProvider {
@@ -22,7 +23,7 @@ export class PerforceFileDecorations implements vscode.FileDecorationProvider {
     if (uri.scheme !== "file") {
       return undefined;
     }
-    const action = this.actions.get(uri.fsPath);
+    const action = this.actions.get(uri.fsPath) ?? this.actions.get(realFsPath(uri.fsPath));
     if (!action) {
       return undefined;
     }

@@ -15,7 +15,7 @@ Structured reads use `-ztag`. Specs such as `p4 change -i` go on stdin. File lis
 
 `refreshNow` in `src/extension.ts`:
 
-1. Resolve real Explorer folder paths.
+1. Resolve real Explorer folder paths. File commands, session lookup, diffs, and auto-open also resolve a selected symlink path to that real path before matching the client or calling `p4`. Explorer menus and decorations also list the visible workspace path.
 2. Resolve `P4PORT`, then trust, then ticket login.
 3. Discover clients and assign one provider per client.
 4. Load each assigned client workspace.
