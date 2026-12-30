@@ -101,7 +101,9 @@ class VscodeSourceControl implements SourceControlHandle {
     };
     this.sourceControl.quickDiffProvider = {
       provideOriginalResource: (uri) =>
-        uri.scheme === "file" ? uri.with({ scheme: "p4-have", query: uri.fsPath }) : undefined,
+        uri.scheme === "file"
+          ? vscode.Uri.from({ scheme: "p4-have", path: uri.fsPath, query: uri.fsPath })
+          : undefined,
     };
   }
 

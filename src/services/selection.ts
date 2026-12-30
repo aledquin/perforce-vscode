@@ -15,6 +15,19 @@ export function collectSelectedPaths(primary?: unknown, extra?: unknown): string
   return paths;
 }
 
+export function commandFilePaths(args: unknown[]): string[] {
+  const paths: string[] = [];
+  for (const arg of args) {
+    for (const item of Array.isArray(arg) ? arg : [arg]) {
+      const path = pathFromUnknown(item);
+      if (path && !paths.includes(path)) {
+        paths.push(path);
+      }
+    }
+  }
+  return paths;
+}
+
 function pathFromUnknown(value: unknown): string | undefined {
   if (!value || typeof value !== "object") {
     return undefined;

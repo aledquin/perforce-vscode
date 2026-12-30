@@ -5,6 +5,7 @@ import { assignProviders, type ProviderAssignment } from "./discovery/assignProv
 import { isEqualOrInside } from "./discovery/paths";
 import { discoverClients } from "./discovery/discoverClients";
 import { HaveCache } from "./p4/haveCache";
+import { havePrintTargets, isMissingHave } from "./p4/havePrint";
 import { ensureTicket } from "./p4/login";
 import { P4Cli, redactP4Text, type P4Result, type P4RunOptions } from "./p4/p4Cli";
 import { parseZtagRecords } from "./p4/parseClients";
@@ -31,7 +32,7 @@ import {
   selectedCommandPaths,
   syncRootsForAssignment,
 } from "./services/commandTarget";
-import { collectSelectedPaths } from "./services/selection";
+import { collectSelectedPaths, commandFilePaths } from "./services/selection";
 import { buildSyncArgs } from "./services/syncService";
 import { loadClientWorkspace } from "./services/workspaceService";
 import { PerforceFileDecorations } from "./scm/fileDecorations";
@@ -91,8 +92,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("perforce.login", () => refresh(context)),
     vscode.commands.registerCommand("perforce.createChangelist", (arg?: unknown) => createChangelist(arg)),
     vscode.commands.registerCommand("perforce.sync", (arg?: unknown) => syncOpenFolders(arg)),
-    vscode.commands.registerCommand("perforce.openDiff", (uri: vscode.Uri) => openDiff(uri)),
-    vscode.commands.registerCommand("perforce.openShelvedDiff", (uri: vscode.Uri) => openShelvedDiff(uri)),
+    vscode.commands.registerCommand("perforce.openDiff", (...args: unknown[]) => openDiff(args)),
+    vscode.commands.registerCommand("perforce.openShelvedDiff", (...args: unknown[]) =>
+      openShelvedDiff(args),
+    ),
     vscode.commands.registerCommand("perforce.add", (uri?: unknown, extra?: unknown) =>
       openSelected("add", uri, extra),
     ),
@@ -368,12 +371,39 @@ async function syncOpenFolders(arg?: unknown): Promise<void> {
   await refreshActive();
 }
 
-async function openDiff(uri: vscode.Uri): Promise<void> {
-  const left = uri.with({ scheme: "p4-have", query: uri.fsPath });
-  await vscode.commands.executeCommand("vscode.diff", left, uri, `${path.basename(uri.fsPath)} (have)`);
+async function openDiff(args: unknown[]): Promise<void> {
+  const files = commandFilePaths(args);
+  if (files.length === 0) {
+    showError("Select a file to open changes.");
+    return;
+  }
+  for (const file of files) {
+    const uri = vscode.Uri.file(file);
+    const left = haveUriFor(file);
+    try {
+      if (!fs.existsSync(file)) {
+        const document = await vscode.workspace.openTextDocument(left);
+        await vscode.window.showTextDocument(document, { preview: true });
+        continue;
+      }
+      await vscode.commands.executeCommand(
+        "vscode.diff",
+        left,
+        uri,
+        `${path.basename(file)} (have)`,
+      );
+    } catch (error) {
+      showError(error instanceof Error ? error.message : String(error));
+    }
+  }
 }
 
-async function openShelvedDiff(uri: vscode.Uri): Promise<void> {
+async function openShelvedDiff(args: unknown[]): Promise<void> {
+  const file = commandFilePaths(args)[0];
+  if (!file) {
+    return;
+  }
+  const uri = vscode.Uri.file(file);
   const session = sessionForFile(uri.fsPath);
   if (!session) {
     return;
@@ -404,7 +434,7 @@ async function openShelvedDiff(uri: vscode.Uri): Promise<void> {
     );
     return;
   }
-  const haveUri = uri.with({ scheme: "p4-have", query: uri.fsPath });
+  const haveUri = haveUriFor(uri.fsPath);
   await vscode.commands.executeCommand(
     "vscode.diff",
     haveUri,
@@ -814,16 +844,31 @@ async function chooseChangelist(session: Session): Promise<string | undefined> {
   return createChangelist(session);
 }
 
+function haveUriFor(filePath: string): vscode.Uri {
+  return vscode.Uri.from({ scheme: "p4-have", path: filePath, query: filePath });
+}
+
 async function haveContent(filePath: string): Promise<string> {
   const session = sessionForFile(filePath);
   if (!session) {
     return "";
   }
   return haveCache.get(filePath, "have", async () => {
-    const printed = await runP4(["print", "-q", `${filePath}#have`], {
-      client: session.assignment.clientName,
-    });
-    return printed.stdout;
+    const opened = session.opened.find((file) => file.path === filePath);
+    let lastError = "";
+    for (const target of havePrintTargets(filePath, opened?.depotFile)) {
+      const printed = await runP4(["print", "-q", target], {
+        client: session.assignment.clientName,
+      });
+      if (printed.code === 0) {
+        return printed.stdout;
+      }
+      lastError = printed.stderr.trim() || printed.stdout.trim();
+    }
+    if (!lastError || isMissingHave(lastError)) {
+      return "";
+    }
+    throw new Error(lastError);
   });
 }
 
@@ -914,6 +959,9 @@ function sessionForFile(filePath: string | undefined): Session | undefined {
   }
   for (const session of sessions.values()) {
     if (session.assignment.mappedPaths.some((mapped) => isEqualOrInside(filePath, mapped))) {
+      return session;
+    }
+    if (session.opened.some((file) => file.path === filePath)) {
       return session;
     }
   }
