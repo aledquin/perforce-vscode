@@ -24,9 +24,9 @@ export async function resolveP4Port(input: ResolveP4PortInput): Promise<string |
 
 export function readPortAssignment(text: string): string | undefined {
   for (const rawLine of text.split(/\r?\n/)) {
-    const match = rawLine.trim().match(/^P4PORT=(.*)$/);
+    const match = rawLine.trim().match(/^P4PORT=(\S+)/);
     if (match?.[1]?.trim()) {
-      return match[1].trim();
+      return match[1].trim().replace(/^['"]|['"]$/g, "");
     }
   }
   return undefined;
